@@ -4742,6 +4742,7 @@ void SetScissor(uint32_t x, uint32_t y, uint32_t w, uint32_t h)
 void RelocateSurfaces(uint32_t dst, uint32_t src, uint32_t bytes)
 {
     std::lock_guard lock(gMutex);
+    EndPass();  // a surface the open pass renders to may be retired below (an alias at the destination)
     const uint64_t end = uint64_t(src) + bytes;
     auto inside = [&](uint32_t addr, uint32_t size) { return addr >= src && uint64_t(addr) + std::max(size, 1u) <= end; };
     // GPU-written surfaces wholly inside the source: their data exists only in their images. Taken out first, so that
