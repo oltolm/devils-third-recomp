@@ -64,6 +64,7 @@ in `%LOCALAPPDATA%\dt-port`; on Linux, all of it in `~/.local/share/dt-port` (or
 - **PC settings page** (F1 or the Guide button), in the game's own style. It holds the display, graphics, controls,
   audio and camera options, along with all of the game's own options.
 - **Sharp subtitles,** drawn at your screen's resolution and resizable.
+- **Skip any cutscene** (optional): cutscenes and story movies can be skipped the first time too, not only once seen.
 - **Score Attack:** every weapon in the game can be picked in the loadout, from a weapon menu with pictures, including
   X-gear.
 - **Saves:** compatible with Cemu's, and importable from it.

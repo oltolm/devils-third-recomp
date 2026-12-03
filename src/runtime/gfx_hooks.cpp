@@ -74,6 +74,7 @@ std::string ReadFString(uint32_t f)  // TArray<wchar_t>: Data, Num (with the ter
 }
 
 std::atomic<uint64_t> gEngineTicks{ 0 };  // UGameEngine::Tick calls so far (the Game Thread's frames)
+uint32_t gEngine = 0;                     // the UGameEngine (D3Engine), from its Tick (Game Thread)
 
 // Canvas text: the text drawn in the engine's SkipFont is logged once each, with its characters' codes.
 PPC_FUNC(CanvasText)
@@ -510,6 +511,43 @@ PPC_FUNC(RequestExitHook)
     hooks::Original(appRequestExit)(ctx, base);
 }
 
+// gameplay.skip_any_cutscene (Game Thread).
+bool SkipAnyCutscene()
+{
+    static uint64_t generation = ~0ull;
+    static bool on = false;
+    if (const uint64_t g = settings::Generation(); g != generation)
+        generation = g, on = settings::GetBool("gameplay.skip_any_cutscene", false);
+    return on;
+}
+
+// Skip any cutscene, full-screen (Bink) movies: FFullScreenMovieBink::GameThreadPlayMovie makes a movie skippable when
+// its level (from the player's movie table) is at most the player's +0x1D8, which UD3SystemSettings::SetClearedChapter
+// copies from the save's ClearChapterMax. Raised to the maximum while the option is on (the game's value is put back when
+// it is turned off; a new one the game writes meanwhile is kept for that). Movies outside the table (the engine's logo,
+// the title's) stay unskippable, as with every chapter cleared.
+void MovieSkipTick()
+{
+    constexpr uint32_t GFullScreenMovie = 0x104A7D58, ClearedLevel = 0x1D8, Everything = 0x7FFFFFFF;
+    static uint32_t gameValue = 0;
+    static bool raised = false;
+    const uint32_t movie = guest::Read32(GFullScreenMovie);
+    if (!movie)
+        return;
+    const uint32_t value = guest::Read32(movie + ClearedLevel);
+    if (SkipAnyCutscene())
+    {
+        if (value != Everything)
+            gameValue = value, guest::Write32(movie + ClearedLevel, Everything), raised = true;
+    }
+    else if (raised)
+    {
+        if (value == Everything)
+            guest::Write32(movie + ClearedLevel, gameValue);
+        raised = false;
+    }
+}
+
 PPC_FUNC(ProcessEvent)
 {
     const uint32_t function = ctx.r[4].u32;
@@ -537,6 +575,35 @@ PPC_FUNC(ProcessEvent)
         dtlog::Important("[ui] %s began play (the game's mouse cursor: %s)\n", ue3::ClassName(hud).c_str(),
             ue3::GetObject(hud, "hudMouseCursor").value_or(0) ? "made" : "none");
         return;
+    }
+    // Skip any cutscene (gameplay.skip_any_cutscene), in-engine ones (movies: MovieSkipTick): SeqAct_Interp.OnStepInterp
+    // lets the player skip a Matinee only when
+    // it is marked skippable and its IndexForSkipping is within 1..Engine.MatineeIndexForSkipping (the furthest cutscene
+    // watched, kept in the system save); 17 skippable cutscenes have no index and are never skippable. For the call the
+    // engine's value is raised to the maximum and an unindexed cutscene given index 1. Afterwards the cutscene's index is
+    // put back, and the engine's value becomes the furthest of its old one, this cutscene's (it counts as seen, as it
+    // would with the option off, which the raised value kept the game from recording) and any the game wrote meanwhile.
+    static uint32_t onStepInterp = 0;
+    if (!onStepInterp)
+        onStepInterp = ue3::FindNameIndex("OnStepInterp");
+    if (name && name == onStepInterp && gEngine && SkipAnyCutscene() && ue3::IsA(ctx.r[3].u32, "SeqAct_Interp"))
+    {
+        const auto watched = ue3::FindProperty(gEngine, "MatineeIndexForSkipping");
+        const auto index = ue3::FindProperty(ctx.r[3].u32, "IndexForSkipping");
+        if (watched && index)
+        {
+            const uint32_t oldWatched = guest::Read32(watched->address), oldIndex = guest::Read32(index->address);
+            guest::Write32(watched->address, 0x7FFFFFFF);
+            if (oldIndex == 0)
+                guest::Write32(index->address, 1);
+            hooks::Original(UObject_ProcessEvent)(ctx, base);
+            int32_t furthest = std::max(int32_t(oldWatched), int32_t(oldIndex));
+            if (const uint32_t now = guest::Read32(watched->address); now != 0x7FFFFFFF)
+                furthest = std::max(furthest, int32_t(now));
+            guest::Write32(watched->address, uint32_t(furthest));
+            guest::Write32(index->address, oldIndex);
+            return;
+        }
     }
     if (function && ctx.r[3].u32 && ctx.r[3].u32 == gSPMenu)
     {
@@ -2380,6 +2447,7 @@ void StartChapterTick(uint32_t engine)
 PPC_FUNC(EngineTick)
 {
     gEngineTicks.fetch_add(1, std::memory_order_relaxed);
+    gEngine = ctx.r[3].u32;
     frametie::Tick(float(ctx.f[1].ps0));
     {
         const PPCContext saved = ctx;
@@ -2387,6 +2455,7 @@ PPC_FUNC(EngineTick)
         OptionsTick();                         // Options under it close)
         PromptsTick();
         CinematicTick(saved.r[3].u32);
+        MovieSkipTick();
         MouseSpeedTick(saved.r[3].u32);
         TurnRateTick(saved.r[3].u32);
         TraceTick(saved.r[3].u32);

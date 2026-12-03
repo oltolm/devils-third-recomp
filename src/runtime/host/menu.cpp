@@ -442,6 +442,10 @@ std::vector<Page> BuildPages()
         "gameplay.subtitles", "sharp", { { "sharp", "Sharp" }, { "original", "Original" } }));
     gameplay.rows.push_back(StringChoice("Subtitle Size", "The size of sharp subtitles.", "gameplay.subtitle_size", "100",
         { { "100", "100%" }, { "125", "125%" }, { "150", "150%" }, { "175", "175%" }, { "200", "200%" } }));
+    gameplay.rows.push_back(BoolChoice("Skip Any Cutscene",
+        "Lets you skip cutscenes and story movies you have not seen yet, as the game does for ones you have, and the "
+        "few in-game cutscenes it never lets you skip. A cutscene you skip still counts as seen.",
+        "gameplay.skip_any_cutscene", false));
     if (v.valid)
     {
         const bool multi = v.mode == game_settings::Mode::Multiplayer;
