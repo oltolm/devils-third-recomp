@@ -1,5 +1,6 @@
 #include "trace.h"
 
+#include "crash_dump.h"
 #include "guest.h"
 #include "host/audio.h"
 #include "log.h"
@@ -367,6 +368,8 @@ void Stop(int code, const char* fmt, ...)
         for (ThreadState* t : gThreads)
             if (t != tState)
                 PrintThread(*t);
+        if (crash_dump::Enabled())
+            dtlog::Flush(), crash_dump::Write(reason, gThreads, tState);
     }
     if (gTraceFile)
     {

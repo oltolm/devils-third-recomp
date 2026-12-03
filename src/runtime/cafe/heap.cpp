@@ -15,6 +15,20 @@ uint32_t gMem2Start = 0;
 
 std::unique_ptr<ExpHeap> gSystemHeap;
 
+// How many heap locks this thread holds. A thread that stops inside heap code (a crash) must not read the heaps for its
+// crash dump: it may be in the middle of changing them, and it would take a lock it already holds.
+thread_local int tHeapLocks = 0;
+
+template <class Mutex>
+struct HeapLock
+{
+    std::lock_guard<Mutex> lock;
+    explicit HeapLock(Mutex& m) : lock(m) { tHeapLocks++; }
+    ~HeapLock() { tHeapLocks--; }
+    HeapLock(const HeapLock&) = delete;
+    HeapLock& operator=(const HeapLock&) = delete;
+};
+
 uint32_t AbsAlign(int32_t align)
 {
     uint32_t a = align < 0 ? uint32_t(-align) : uint32_t(align);
@@ -51,7 +65,7 @@ void ExpHeap::AddFree(uint32_t addr, uint32_t size)
 
 uint32_t ExpHeap::Alloc(uint32_t size, int32_t align)
 {
-    std::lock_guard lock(mutex);
+    HeapLock lock(mutex);
     const uint32_t a = AbsAlign(align);
     size = guest::AlignUp(size ? size : 1, 4);
     auto take = [&](std::map<uint32_t, uint32_t>::iterator it, uint32_t p) {
@@ -90,7 +104,7 @@ uint32_t ExpHeap::Alloc(uint32_t size, int32_t align)
 
 bool ExpHeap::Free(uint32_t ptr)
 {
-    std::lock_guard lock(mutex);
+    HeapLock lock(mutex);
     auto it = used.find(ptr);
     if (it == used.end())
         return false;
@@ -101,7 +115,7 @@ bool ExpHeap::Free(uint32_t ptr)
 
 uint32_t ExpHeap::AllocatableSize(int32_t align)
 {
-    std::lock_guard lock(mutex);
+    HeapLock lock(mutex);
     const uint32_t a = AbsAlign(align);
     uint32_t best = 0;
     for (auto& [addr, size] : freeRanges)
@@ -115,7 +129,7 @@ uint32_t ExpHeap::AllocatableSize(int32_t align)
 
 uint32_t ExpHeap::TotalFree()
 {
-    std::lock_guard lock(mutex);
+    HeapLock lock(mutex);
     uint32_t total = 0;
     for (auto& [addr, size] : freeRanges)
         total += size;
@@ -124,14 +138,25 @@ uint32_t ExpHeap::TotalFree()
 
 uint32_t ExpHeap::BlockSize(uint32_t ptr)
 {
-    std::lock_guard lock(mutex);
+    HeapLock lock(mutex);
     auto it = used.find(ptr);
     return it == used.end() ? 0 : it->second;
 }
 
+bool ExpHeap::UsedBlocks(std::vector<std::pair<uint32_t, uint32_t>>& out)
+{
+    if (tHeapLocks)
+        return false;
+    std::unique_lock lock(mutex, std::try_to_lock);
+    if (!lock.owns_lock())
+        return false;
+    out.assign(used.begin(), used.end());
+    return true;
+}
+
 uint32_t ExpHeap::Adjust()
 {
-    std::lock_guard lock(mutex);
+    HeapLock lock(mutex);
     uint32_t top = start;
     if (!used.empty())
         top = std::prev(used.end())->first + std::prev(used.end())->second;
@@ -152,7 +177,7 @@ FrmHeap::FrmHeap(uint32_t handle, uint32_t start, uint32_t end) : Heap(TagFrmHea
 
 uint32_t FrmHeap::Alloc(uint32_t size, int32_t align)
 {
-    std::lock_guard lock(mutex);
+    HeapLock lock(mutex);
     const uint32_t a = AbsAlign(align);
     size = guest::AlignUp(size ? size : 1, 4);
     if (align >= 0)
@@ -174,7 +199,7 @@ uint32_t FrmHeap::Alloc(uint32_t size, int32_t align)
 
 void FrmHeap::FreeMode(uint32_t mode)
 {
-    std::lock_guard lock(mutex);
+    HeapLock lock(mutex);
     if (mode & 1)
         head = start;
     if (mode & 2)
@@ -183,7 +208,7 @@ void FrmHeap::FreeMode(uint32_t mode)
 
 uint32_t FrmHeap::AllocatableSize(int32_t align)
 {
-    std::lock_guard lock(mutex);
+    HeapLock lock(mutex);
     const uint32_t p = guest::AlignUp(head, AbsAlign(align));
     return p < tail ? tail - p : 0;
 }
@@ -191,14 +216,14 @@ uint32_t FrmHeap::AllocatableSize(int32_t align)
 // ---- registry ----
 Heap* FindHeap(uint32_t handle)
 {
-    std::lock_guard lock(gHeapsMutex);
+    HeapLock lock(gHeapsMutex);
     auto it = gHeaps.find(handle);
     return it == gHeaps.end() ? nullptr : it->second.get();
 }
 
 Heap* FindHeapContaining(uint32_t ptr)
 {
-    std::lock_guard lock(gHeapsMutex);
+    HeapLock lock(gHeapsMutex);
     Heap* best = nullptr;
     for (auto& [handle, heap] : gHeaps)
         if (heap->Contains(ptr) && (!best || heap->end - heap->start < best->end - best->start))
@@ -209,15 +234,29 @@ Heap* FindHeapContaining(uint32_t ptr)
 Heap* AddHeap(std::unique_ptr<Heap> heap)
 {
     guest::Write32(heap->handle, heap->tag);
-    std::lock_guard lock(gHeapsMutex);
+    HeapLock lock(gHeapsMutex);
     Heap* h = heap.get();
     gHeaps[h->handle] = std::move(heap);
     return h;
 }
 
+std::vector<Heap*> AllHeaps()
+{
+    std::vector<Heap*> out;
+    if (tHeapLocks)
+        return out;
+    std::unique_lock lock(gHeapsMutex, std::try_to_lock);
+    if (lock.owns_lock())
+        for (auto& [handle, heap] : gHeaps)
+            out.push_back(heap.get());
+    if (gSystemHeap)
+        out.push_back(gSystemHeap.get());
+    return out;
+}
+
 std::unique_ptr<Heap> RemoveHeap(uint32_t handle)
 {
-    std::lock_guard lock(gHeapsMutex);
+    HeapLock lock(gHeapsMutex);
     auto it = gHeaps.find(handle);
     if (it == gHeaps.end())
         return nullptr;

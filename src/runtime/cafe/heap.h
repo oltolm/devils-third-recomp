@@ -7,6 +7,8 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <utility>
+#include <vector>
 
 namespace cafe
 {
@@ -25,6 +27,9 @@ public:
     virtual uint32_t AllocatableSize(int32_t align) = 0;
     virtual uint32_t TotalFree() = 0;
     virtual uint32_t BlockSize(uint32_t ptr) { (void)ptr; return 0; }
+    // The allocated blocks (address, size), for crash dumps; false if the heap was busy (another thread in it), or if
+    // this thread is inside heap code (it stopped there).
+    virtual bool UsedBlocks(std::vector<std::pair<uint32_t, uint32_t>>& out) { (void)out; return true; }
     bool Contains(uint32_t p) const { return p >= start && p < end; }
 
     const uint32_t tag, handle;
@@ -42,6 +47,7 @@ public:
     uint32_t AllocatableSize(int32_t align) override;
     uint32_t TotalFree() override;
     uint32_t BlockSize(uint32_t ptr) override;
+    bool UsedBlocks(std::vector<std::pair<uint32_t, uint32_t>>& out) override;
     uint32_t Adjust();  // shrink the heap to its highest used block; returns the new end
 
 private:
@@ -60,6 +66,11 @@ public:
     void FreeMode(uint32_t mode);  // bit 0: reset head, bit 1: reset tail
     uint32_t AllocatableSize(int32_t align) override;
     uint32_t TotalFree() override { return tail - head; }
+    bool UsedBlocks(std::vector<std::pair<uint32_t, uint32_t>>& out) override
+    {
+        out = { { start, head - start }, { tail, end - tail } };  // (the bottom and the top)
+        return true;
+    }
 
     uint32_t head, tail;
 };
@@ -69,6 +80,9 @@ Heap* FindHeap(uint32_t handle);
 Heap* FindHeapContaining(uint32_t ptr);
 Heap* AddHeap(std::unique_ptr<Heap> heap);
 std::unique_ptr<Heap> RemoveHeap(uint32_t handle);
+// Every heap the guest can name, then the runtime's own (handle 0), for crash dumps. Does not wait for a busy registry;
+// none from a thread inside heap code.
+std::vector<Heap*> AllHeaps();
 
 // Startup: create the base heaps (MEM1 frame heap, MEM2 expanded heap, foreground frame heap).
 void InitMemory(uint32_t mem2Start);

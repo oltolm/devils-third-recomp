@@ -12,6 +12,7 @@
 #include "host/input.h"
 #include "host/window.h"
 #include "assets/game_fonts.h"
+#include "crash_dump.h"
 #include "game_module.h"
 #include "game_patches.h"
 #include "hooks.h"
@@ -54,6 +55,8 @@ void Usage()
         "  --quiet NAME         do not log calls to import NAME (repeatable, e.g. --quiet OSFastMutex_Lock)\n"
         "  --log-only NAME      log only calls to these imports (repeatable)\n"
         "  --trace FILE         log every guest function entry to FILE\n"
+        "  --crash-dump FILE    on a crash, hang or panic, save guest memory and registers to FILE: a PowerPC ELF core\n"
+        "                       file, zstd-compressed (gdb-multiarch, Ghidra; src/tools/dtdump.py)\n"
         "  --hang-timeout SECS  report a hang after SECS seconds without progress (default 15, 0 = off)\n"
         "  --frame-timeout SECS report a hang after SECS seconds without a presented frame (default off)\n"
         "  --frames N           stop with a report after N frames (GX2SwapScanBuffers calls)\n"
@@ -250,6 +253,7 @@ int main(int argc, char** argv)
         else if (a == "--quiet") cafe::QuietImport(value());
         else if (a == "--log-only") cafe::LogOnlyImport(value());
         else if (a == "--trace") tracePath = value();
+        else if (a == "--crash-dump") crash_dump::SetPath(value());
         else if (a == "--hang-timeout") hangTimeout = std::stoi(value());
         else if (a == "--frame-timeout") frameTimeout = std::stoi(value());
         else if (a == "--frames") cafe::gx2::SetFrameLimit(std::stoull(value()));

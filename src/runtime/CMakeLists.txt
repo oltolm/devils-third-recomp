@@ -176,6 +176,23 @@ if(NOT EXISTS "${DT_FONT_HEADER}")
     file(WRITE "${DT_FONT_HEADER}" "// Generated from Dear ImGui's misc/fonts/Roboto-Medium.ttf (Apache License 2.0).\n#pragma once\nstatic const unsigned char kOverlayFont[] = { ${DT_FONT_BYTES} };\n")
 endif()
 
+# ---- zstd (BSD): the setup tool's ZArchive reader decompresses, dt_port's --crash-dump compresses ----
+FetchContent_Declare(zstd
+    URL https://github.com/facebook/zstd/releases/download/v1.5.7/zstd-1.5.7.tar.gz
+    URL_HASH SHA256=eb33e51f49a15e023950cd7825ca74a4a2b43db8354825ac24fc1b7ee09e6fa3
+    SOURCE_SUBDIR dt-sources-only)
+FetchContent_MakeAvailable(zstd)
+file(GLOB DT_ZSTD_SOURCES "${zstd_SOURCE_DIR}/lib/common/*.c" "${zstd_SOURCE_DIR}/lib/compress/*.c"
+    "${zstd_SOURCE_DIR}/lib/decompress/*.c")
+add_library(dt_zstd STATIC ${DT_ZSTD_SOURCES})
+target_include_directories(dt_zstd PUBLIC "${zstd_SOURCE_DIR}/lib")
+target_compile_definitions(dt_zstd PRIVATE ZSTD_DISABLE_ASM)
+if(DT_MSVC_DRIVER)
+    target_compile_options(dt_zstd PRIVATE /w)
+else()
+    target_compile_options(dt_zstd PRIVATE -w)
+endif()
+
 file(GLOB DT_ADDRLIB_SOURCES "${addrlib_SOURCE_DIR}/src/*.cpp" "${addrlib_SOURCE_DIR}/src/core/*.cpp" "${addrlib_SOURCE_DIR}/src/r600/*.cpp")
 add_library(dt_addrlib STATIC ${DT_ADDRLIB_SOURCES})
 target_include_directories(dt_addrlib PUBLIC "${addrlib_SOURCE_DIR}/include")
@@ -284,14 +301,14 @@ endif()
 add_executable(dt_port ${DT_RUNTIME_SOURCES})
 target_include_directories(dt_port PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../common")
 if(DT_GAME_MODULE)
-    target_link_libraries(dt_port PRIVATE dt_shaderlib dt_volk dt_addrlib dt_imgui ${DT_SDL} ${DT_ZLIB})
+    target_link_libraries(dt_port PRIVATE dt_shaderlib dt_volk dt_addrlib dt_imgui dt_zstd ${DT_SDL} ${DT_ZLIB})
     target_compile_definitions(dt_port PRIVATE DT_HOST_MODULE)
     add_dependencies(dt_port dt_module_abi)
     if(TARGET dt_game)
         add_dependencies(dt_port dt_game)
     endif()
 else()
-    target_link_libraries(dt_port PRIVATE dt_guest dt_shaderlib dt_volk dt_addrlib dt_imgui ${DT_SDL} ${DT_ZLIB})
+    target_link_libraries(dt_port PRIVATE dt_guest dt_shaderlib dt_volk dt_addrlib dt_imgui dt_zstd ${DT_SDL} ${DT_ZLIB})
 endif()
 target_include_directories(dt_port PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated_include")
 if(DT_MSVC_DRIVER)
@@ -316,16 +333,6 @@ endif()
 # ---- the setup tool (DevilsThirdSetup): checks the player's copy of the game and builds dt_game.dll from it ----
 option(DT_SETUP "Build the setup tool" ON)
 if(DT_SETUP)
-    # zstd (BSD), decompression only, for ZArchive.
-    FetchContent_Declare(zstd
-        URL https://github.com/facebook/zstd/releases/download/v1.5.7/zstd-1.5.7.tar.gz
-        URL_HASH SHA256=eb33e51f49a15e023950cd7825ca74a4a2b43db8354825ac24fc1b7ee09e6fa3
-        SOURCE_SUBDIR dt-sources-only)
-    FetchContent_MakeAvailable(zstd)
-    file(GLOB DT_ZSTD_SOURCES "${zstd_SOURCE_DIR}/lib/common/*.c" "${zstd_SOURCE_DIR}/lib/decompress/*.c")
-    add_library(dt_zstd STATIC ${DT_ZSTD_SOURCES})
-    target_include_directories(dt_zstd PUBLIC "${zstd_SOURCE_DIR}/lib")
-    target_compile_definitions(dt_zstd PRIVATE ZSTD_DISABLE_ASM)
     # ZArchive (MIT No Attribution; Exzap), the .wua format's reader.
     FetchContent_Declare(zarchive
         URL https://github.com/Exzap/ZArchive/archive/965b66c8d67b6b7e30fd63b3b75aa91a99ff303b.tar.gz
@@ -336,10 +343,8 @@ if(DT_SETUP)
     target_include_directories(dt_zarchive PUBLIC "${zarchive_SOURCE_DIR}/include")
     target_link_libraries(dt_zarchive PUBLIC dt_zstd)
     if(DT_MSVC_DRIVER)
-        target_compile_options(dt_zstd PRIVATE /w)
         target_compile_options(dt_zarchive PRIVATE /w)
     else()
-        target_compile_options(dt_zstd PRIVATE -w)
         target_compile_options(dt_zarchive PRIVATE -w)
     endif()
     # Dear ImGui with SDL3's 2D renderer (no Vulkan needed to set up).
