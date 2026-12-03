@@ -380,6 +380,7 @@ struct ShaderModule
     VkShaderModule module = VK_NULL_HANDLE;
     uint32_t textureMask = 0, outputMask = 0, bufferMask = 0;
     std::string error;
+    bool remembered = false;  // its program is in programs.bin (GetShader saves it on first use otherwise)
 };
 
 // The renderer's lock: every renderer call takes it (about 20,000 times a frame, nearly always the GPU thread, so
@@ -2159,6 +2160,7 @@ ShaderModule BuildShader(const shader::Request& req, uint64_t hash, std::vector<
     const std::string path = gCacheDir.empty() ? "" : gCacheDir + "/" + name;
     const std::string what = std::string(req.stage == shader::Stage::Vertex ? "vertex" : "pixel") + " shader " + name;
     ShaderModule m;
+    m.remembered = true;
     shader::Result r;
     if (!path.empty() && !ReadShaderCache(path, r))
         r = {};
@@ -2190,7 +2192,14 @@ const ShaderModule& GetShader(const shader::Request& req, uint64_t hash)
 {
     auto it = gShaders.find(hash);
     if (it != gShaders.end())
+    {
+        // Made by Precompile from the SPIR-V cache: its program may never have reached programs.bin (shaders cached
+        // before the library existed), and without it the next translator or renderer change could not rebuild the
+        // pipelines that use it. Saved on first use.
+        if (!it->second.remembered)
+            programs::Remember(hash, req), it->second.remembered = true;
         return it->second;
+    }
     const auto compileStart = std::chrono::steady_clock::now();
     std::vector<std::string> reports;
     ShaderModule& m = gShaders[hash] = BuildShader(req, hash, reports);
