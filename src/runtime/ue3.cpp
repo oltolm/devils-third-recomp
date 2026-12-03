@@ -17,6 +17,7 @@ constexpr uint32_t UObject_GetPathName = 0x0213C510;   // void UObject::GetPathN
 constexpr uint32_t FindField_UProperty = 0x020738DC;   // UProperty* FindField<UProperty>(UStruct*, const wchar_t*)
 constexpr uint32_t UUIManager_GetUIManager = 0x030FF924;  // static UUIManager* UUIManager::GetUIManager()
 constexpr uint32_t AppRealloc = 0x0204B4E4;  // void* appRealloc(void*, DWORD size, DWORD alignment)
+constexpr uint32_t FName_ToString = 0x02132894;  // void FName::ToString(FString&) const
 
 // Layouts in this build (32-bit), checked against live objects.
 constexpr uint32_t ObjectOuter = 0x28, ObjectName = 0x2C, ObjectClass = 0x34;
@@ -74,6 +75,26 @@ std::string ReadFString(uint32_t f)
     for (uint32_t i = 0; data && i + 1 < count && i < 512; i++)
         out += char(guest::Read16(data + i * 2));
     return out;
+}
+
+// An FString the game filled in (its text is in the game's heap): read it, then free the text, as its destructor would.
+// (Leaving it was a leak: every property lookup made one, hundreds a frame in places.)
+std::string TakeFString(uint32_t f)
+{
+    std::string out = ReadFString(f);
+    if (const uint32_t data = guest::Read32(f))
+        Guest(AppRealloc, { data, 0, 8 }), guest::Write32(f, 0);  // appRealloc to 0 bytes frees
+    return out;
+}
+
+// Whether a property is a UBoolProperty: its class's name, compared by index (no strings made).
+bool IsBoolProperty(uint32_t property)
+{
+    static uint32_t index = 0;
+    if (!index)
+        index = FindNameIndex("BoolProperty");
+    const uint32_t cls = guest::Read32(property + ObjectClass);
+    return index && cls && guest::Read32(cls + ObjectName) == index;
 }
 
 uint32_t FindFunction(uint32_t object, const char* name)
@@ -165,7 +186,7 @@ std::optional<uint32_t> Run(uint32_t object, const char* function, std::initiali
             p = guest::Read32(p + FieldNext);
         returnSize = p ? guest::Read32(p + PropertyElementSize) : 4;
         result = returnSize == 1 ? guest::Read8(parms + ret) : guest::Read32(parms + ret);
-        if (p && ClassName(p) == "BoolProperty")
+        if (p && IsBoolProperty(p))
             result = result != 0;
     }
     gArenaUsed = mark;
@@ -201,7 +222,7 @@ std::optional<Property> FindProperty(uint32_t object, const char* name)
     Property out;
     out.address = object + guest::Read32(p + PropertyOffset);
     out.size = guest::Read32(p + PropertyElementSize);
-    if (ClassName(p) == "BoolProperty")
+    if (IsBoolProperty(p))
         out.mask = guest::Read32(p + BoolPropertyMask);
     return out;
 }
@@ -253,8 +274,20 @@ std::string PathName(uint32_t object)
     const uint32_t mark = gArenaUsed;
     const uint32_t s = Alloc(12);
     Guest(UObject_GetPathName, { object, 0, s });
+    std::string out = TakeFString(s);
     gArenaUsed = mark;
-    return ReadFString(s);
+    return out;
+}
+
+std::string NameString(uint32_t index, uint32_t number)
+{
+    const uint32_t mark = gArenaUsed;
+    const uint32_t name = Alloc(8), s = Alloc(12);
+    guest::Write32(name, index), guest::Write32(name + 4, number);
+    Guest(FName_ToString, { name, s });
+    std::string out = TakeFString(s);
+    gArenaUsed = mark;
+    return out;
 }
 
 uint32_t NameIndex(uint32_t object) { return object ? guest::Read32(object + ObjectName) : 0; }
@@ -262,8 +295,8 @@ uint32_t OuterOf(uint32_t object) { return object ? guest::Read32(object + Objec
 
 std::string ClassName(uint32_t object)
 {
-    const std::string path = PathName(object ? guest::Read32(object + ObjectClass) : 0);
-    return path.substr(path.find_last_of(".:") + 1);
+    const uint32_t cls = object ? guest::Read32(object + ObjectClass) : 0;
+    return cls ? NameString(guest::Read32(cls + ObjectName), guest::Read32(cls + ObjectName + 4)) : "";
 }
 
 bool IsA(uint32_t object, const char* className)

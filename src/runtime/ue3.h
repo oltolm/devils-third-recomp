@@ -58,5 +58,6 @@ bool IsA(uint32_t object, const char* className);
 // The name of a function object (UObject::Name), and its class's.
 uint32_t NameIndex(uint32_t object);
 uint32_t FindNameIndex(const char* name);  // 0 if the name does not exist
+std::string NameString(uint32_t index, uint32_t number = 0);  // an FName's text ("s_01gtm_r100_event")
 uint32_t OuterOf(uint32_t object);
 } // namespace ue3
