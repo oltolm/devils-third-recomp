@@ -7,6 +7,7 @@
 #include "guest.h"
 #include "hooks.h"
 #include "log.h"
+#include "shader_tour.h"
 #include "trace.h"
 #include "ue3.h"
 #include "cafe/gx2.h"
@@ -2832,6 +2833,7 @@ PPC_FUNC(EngineTick)
         OptionsTick();                         // Options under it close)
         PromptsTick();
         CinematicTick(saved.r[3].u32);
+        shader_tour::Tick(saved.r[3].u32);  // (testing: DT_SHADER_TOUR)
         MouseSpeedTick(saved.r[3].u32);
         TurnRateTick(saved.r[3].u32);
         TraceTick(saved.r[3].u32);
