@@ -1,6 +1,7 @@
 // Function-entry tracing, per-thread state for reports, crash handling and hang detection.
 #pragma once
 
+#include "log.h"
 #include "ppc_context.h"
 
 #include <atomic>
@@ -67,7 +68,7 @@ void StartProfiler(const std::string& threadName);
 std::string CurrentThreadName();
 
 // Print reason plus every thread's most recent function entries, then exit with code.
-[[noreturn]] void Stop(int code, const char* reasonFmt, ...) __attribute__((format(printf, 2, 3)));
+[[noreturn]] void Stop(int code, const char* reasonFmt, ...) DT_PRINTF_FORMAT(2, 3);
 // Called by Stop with the reason after the logs are written, before the process exits (players' runs: a message box
 // saying where the log is; scripted runs leave it unset so nothing waits for a click).
 void SetStopNotice(void (*notice)(const char* reason));

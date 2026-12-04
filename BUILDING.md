@@ -100,6 +100,34 @@ The script finds Visual Studio itself and does four things:
 `src\tools\dt-port.cmd` starts the game with a window. It finds the game through `DT_GAME_DIR`, then the first line of
 `build\game-dir.txt`, then `game\`.
 
+### Windows with GCC (MinGW-w64)
+
+MSYS2's UCRT64 toolchain builds the development build too: the recompiler and `dt_port.exe` with the game code linked
+in. It needs no Visual Studio. Install the packages from an MSYS2 shell:
+
+```sh
+pacman -S mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja \
+          mingw-w64-ucrt-x86_64-sdl3 mingw-w64-ucrt-x86_64-zlib
+```
+
+Then build from any shell with `C:\msys64\ucrt64\bin` first on PATH:
+
+```bat
+cmake -S src\recomp -B build\mingw-recomp -G Ninja -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++
+cmake --build build\mingw-recomp
+build\mingw-recomp\dt_recomp.exe <game-dir>\code\DevilsThirdGame-WiiU-Shipping.rpx generated
+cmake -S src\runtime -B build\mingw-game -G Ninja -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++
+cmake --build build\mingw-game
+build\mingw-game\dt_port.exe --game-dir <game-dir>
+```
+
+SDL3, zlib and the C++ runtime are linked statically, so the programs need only Windows's own DLLs. The game module
+(`DT_GAME_MODULE`, the release build) still needs clang-cl, as the setup tool builds it on the player's PC with a
+bundled clang-cl.
+
+Don't mix the two toolchains in one build folder. A clang-cl build can't link MinGW libraries, so build it in an
+environment where CMake doesn't find MSYS2's (`C:\msys64\ucrt64\bin` not on PATH).
+
 ### The release build (game module)
 
 Releases do not contain the generated code. With `-DDT_GAME_MODULE=ON`, `dt_port` loads it from `dt_game.dll`

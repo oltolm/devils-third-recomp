@@ -18,6 +18,11 @@ if(NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE Release)
 endif()
 
+# MinGW (GCC): link everything statically, so the programs need no DLLs from the toolchain.
+if(MINGW)
+    set(ZLIB_USE_STATIC_LIBS ON)
+endif()
+
 # zlib, for compressed RPX sections: the system copy if present, otherwise the pinned upstream release (Windows).
 find_package(ZLIB QUIET)
 if(ZLIB_FOUND)
@@ -43,4 +48,7 @@ if(CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
     target_compile_definitions(dt_recomp PRIVATE _CRT_SECURE_NO_WARNINGS)
 else()
     target_compile_options(dt_recomp PRIVATE -Wall -Wextra)
+endif()
+if(MINGW)
+    target_link_options(dt_recomp PRIVATE -static)
 endif()
