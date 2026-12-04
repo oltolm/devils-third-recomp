@@ -4,6 +4,7 @@
 
 #if defined(DT_HOST_MODULE) && defined(_WIN32)
 #include "log.h"
+#include "platform.h"
 #include "module_abi.h"
 
 #include <cstring>
@@ -63,7 +64,7 @@ std::string InstalledGameDir()
     const std::string dir = DataDir();
     if (dir.empty())
         return {};
-    std::ifstream in(std::filesystem::u8path(dir) / "install.ini");
+    std::ifstream in(platform::Utf8Path(dir) / "install.ini");
     std::string line;
     while (std::getline(in, line))
     {
@@ -82,7 +83,7 @@ bool LaunchSetup(const std::string& args)
     if (!std::filesystem::exists(setup, ec))
         return false;
     std::wstring command = L"\"" + setup.wstring() + L"\" ";
-    command += std::filesystem::u8path(args).wstring();
+    command += platform::Utf8Path(args).wstring();
     STARTUPINFOW si{ sizeof(si) };
     PROCESS_INFORMATION pi{};
     if (!CreateProcessW(setup.c_str(), command.data(), nullptr, nullptr, FALSE, 0, nullptr, ExeDir().c_str(), &si, &pi))
@@ -96,7 +97,7 @@ bool Load(const std::string& path, std::string& error)
 {
     std::vector<std::filesystem::path> candidates;
     if (!path.empty())
-        candidates.push_back(std::filesystem::u8path(path));
+        candidates.push_back(platform::Utf8Path(path));
     else
     {
         candidates.push_back(ExeDir() / "dt_game.dll");

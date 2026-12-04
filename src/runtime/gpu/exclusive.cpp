@@ -1,7 +1,9 @@
 #if defined(_WIN32)
 #define VK_USE_PLATFORM_WIN32_KHR
 #define WIN32_LEAN_AND_MEAN
-#define NOMINMAX
+#ifndef NOMINMAX
+#define NOMINMAX  // MinGW's libstdc++ defines it
+#endif
 #include <windows.h>
 #endif
 #include "exclusive.h"

@@ -9,13 +9,14 @@
 #include <cstring>
 
 #if defined(_WIN32)
-#define NOMINMAX
+#ifndef NOMINMAX
+#define NOMINMAX  // MinGW's libstdc++ defines it
+#endif
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <process.h>
 #include <timeapi.h>
 #include <tlhelp32.h>
-#pragma comment(lib, "winmm.lib")
 #else
 #include <csignal>
 #include <pthread.h>
@@ -67,14 +68,24 @@ void InstallQuitSignals(void (*quit)(const char* reason))
 void UsePreciseTimers() { timeBeginPeriod(1); }
 
 void LowerCurrentThreadPriority() { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL); }
+
+namespace
+{
+std::wstring Widen(std::string_view utf8)
+{
+    if (utf8.empty())
+        return {};
+    std::wstring w(size_t(MultiByteToWideChar(CP_UTF8, 0, utf8.data(), int(utf8.size()), nullptr, 0)), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, utf8.data(), int(utf8.size()), w.data(), int(w.size()));
+    return w;
+}
+} // namespace
+
+std::filesystem::path Utf8Path(std::string_view utf8) { return std::filesystem::path(Widen(utf8)); }
+
 bool ErrorBox(const char* title, const char* text)
 {
-    auto wide = [](const char* s) {
-        std::wstring w(size_t(MultiByteToWideChar(CP_UTF8, 0, s, -1, nullptr, 0)), L'\0');
-        MultiByteToWideChar(CP_UTF8, 0, s, -1, w.data(), int(w.size()));
-        return w;
-    };
-    MessageBoxW(nullptr, wide(text).c_str(), wide(title).c_str(), MB_OK | MB_ICONERROR | MB_TOPMOST | MB_SETFOREGROUND);
+    MessageBoxW(nullptr, Widen(text).c_str(), Widen(title).c_str(), MB_OK | MB_ICONERROR | MB_TOPMOST | MB_SETFOREGROUND);
     return true;
 }
 void MinimizeOwnWindow()
@@ -339,6 +350,8 @@ int64_t FileSize(FILE* f)
 #else
 
 void UsePreciseTimers() {}
+
+std::filesystem::path Utf8Path(std::string_view utf8) { return std::filesystem::path(std::string(utf8)); }
 
 void LowerCurrentThreadPriority() { setpriority(PRIO_PROCESS, 0, 5); }  // Linux: per-thread nice value
 void MinimizeOwnWindow() {}
