@@ -51,6 +51,7 @@ public:
 
     VkDevice Handle() const { return device; }
     bool PreciseOcclusion() const { return enabledFeatures.occlusionQueryPrecise; }
+    bool HostQueryReset() const { return hostQueryReset; }  // vkResetQueryPool is available
     VkInstance Instance() const { return instance; }
     uint32_t QueueFamily() const { return queueFamily; }
     VkQueue Queue() const { return queue; }
@@ -207,6 +208,7 @@ private:
     std::string windowShot;    // where the next presented image goes
     bool hasExclusive = false;  // VK_EXT_full_screen_exclusive
     bool hasAttributeDivisor = false;
+    bool hostQueryReset = false;
     exclusive::Swapchain exclusiveSwapchain;
 
     Frame frames[FramesInFlight];
