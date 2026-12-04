@@ -117,30 +117,24 @@ else()
 endif()
 
 # ---- Vulkan (headers + volk loader, no SDK needed) and AMD addrlib with R600/R700 support ----
+# These and the other dependencies below are only downloaded, and built with targets of our own: their SOURCE_SUBDIR
+# names a folder without a CMakeLists.txt, so FetchContent_MakeAvailable does not add their own builds.
 include(FetchContent)
 FetchContent_Declare(VulkanHeaders
     URL https://github.com/KhronosGroup/Vulkan-Headers/archive/refs/tags/vulkan-sdk-1.4.363.0.tar.gz
-    URL_HASH SHA256=4a078be12bef21cfebc09d878b77a63cff9d68f899254a0b00d0e37ef73e7f7e)
+    URL_HASH SHA256=4a078be12bef21cfebc09d878b77a63cff9d68f899254a0b00d0e37ef73e7f7e
+    SOURCE_SUBDIR dt-sources-only)
 FetchContent_Declare(volk
     URL https://github.com/zeux/volk/archive/refs/tags/vulkan-sdk-1.4.363.0.tar.gz
-    URL_HASH SHA256=1547d8d74395d4048fb3f4a6313da56db626e89b55db238d0d7e8944c8a645f3)
+    URL_HASH SHA256=1547d8d74395d4048fb3f4a6313da56db626e89b55db238d0d7e8944c8a645f3
+    SOURCE_SUBDIR dt-sources-only)
 # decaf-emu/addrlib: AMD's MIT-licensed addrlib from Mesa, with the R600/R700 hardware layer that Mesa's copy
 # no longer has (Latte is R700-family).
 FetchContent_Declare(addrlib
     URL https://github.com/decaf-emu/addrlib/archive/194162c47469ce620dd2470eb767ff5e42f5954a.tar.gz
-    URL_HASH SHA256=a0a3a2df008b5c6db483a07cd838cf8e8804dd00429be8d332fa1804542e602f)
-FetchContent_GetProperties(VulkanHeaders)
-if(NOT vulkanheaders_POPULATED)
-    FetchContent_Populate(VulkanHeaders)
-endif()
-FetchContent_GetProperties(volk)
-if(NOT volk_POPULATED)
-    FetchContent_Populate(volk)
-endif()
-FetchContent_GetProperties(addrlib)
-if(NOT addrlib_POPULATED)
-    FetchContent_Populate(addrlib)
-endif()
+    URL_HASH SHA256=a0a3a2df008b5c6db483a07cd838cf8e8804dd00429be8d332fa1804542e602f
+    SOURCE_SUBDIR dt-sources-only)
+FetchContent_MakeAvailable(VulkanHeaders volk addrlib)
 
 add_library(dt_volk STATIC "${volk_SOURCE_DIR}/volk.c")
 target_include_directories(dt_volk PUBLIC "${volk_SOURCE_DIR}" "${vulkanheaders_SOURCE_DIR}/include")
@@ -152,11 +146,9 @@ endif()
 # ---- Dear ImGui (MIT): the in-game settings overlay, with its SDL3 and Vulkan (through volk) backends ----
 FetchContent_Declare(imgui
     URL https://github.com/ocornut/imgui/archive/refs/tags/v1.92.9b.tar.gz
-    URL_HASH SHA256=21d8a0a565e85dce943e375db00812c2f3f0ab21f3f0f7964e364a63422d7f99)
-FetchContent_GetProperties(imgui)
-if(NOT imgui_POPULATED)
-    FetchContent_Populate(imgui)
-endif()
+    URL_HASH SHA256=21d8a0a565e85dce943e375db00812c2f3f0ab21f3f0f7964e364a63422d7f99
+    SOURCE_SUBDIR dt-sources-only)
+FetchContent_MakeAvailable(imgui)
 add_library(dt_imgui STATIC "${imgui_SOURCE_DIR}/imgui.cpp" "${imgui_SOURCE_DIR}/imgui_draw.cpp"
     "${imgui_SOURCE_DIR}/imgui_tables.cpp" "${imgui_SOURCE_DIR}/imgui_widgets.cpp"
     "${imgui_SOURCE_DIR}/backends/imgui_impl_sdl3.cpp" "${imgui_SOURCE_DIR}/backends/imgui_impl_vulkan.cpp")
@@ -307,11 +299,9 @@ if(DT_SETUP)
     # zstd (BSD), decompression only, for ZArchive.
     FetchContent_Declare(zstd
         URL https://github.com/facebook/zstd/releases/download/v1.5.7/zstd-1.5.7.tar.gz
-        URL_HASH SHA256=eb33e51f49a15e023950cd7825ca74a4a2b43db8354825ac24fc1b7ee09e6fa3)
-    FetchContent_GetProperties(zstd)
-    if(NOT zstd_POPULATED)
-        FetchContent_Populate(zstd)
-    endif()
+        URL_HASH SHA256=eb33e51f49a15e023950cd7825ca74a4a2b43db8354825ac24fc1b7ee09e6fa3
+        SOURCE_SUBDIR dt-sources-only)
+    FetchContent_MakeAvailable(zstd)
     file(GLOB DT_ZSTD_SOURCES "${zstd_SOURCE_DIR}/lib/common/*.c" "${zstd_SOURCE_DIR}/lib/decompress/*.c")
     add_library(dt_zstd STATIC ${DT_ZSTD_SOURCES})
     target_include_directories(dt_zstd PUBLIC "${zstd_SOURCE_DIR}/lib")
@@ -319,11 +309,9 @@ if(DT_SETUP)
     # ZArchive (MIT No Attribution; Exzap), the .wua format's reader.
     FetchContent_Declare(zarchive
         URL https://github.com/Exzap/ZArchive/archive/965b66c8d67b6b7e30fd63b3b75aa91a99ff303b.tar.gz
-        URL_HASH SHA256=8811f42220127424c4520b4cff71dc41b05449e6609a0b84327fdf2842abd15f)
-    FetchContent_GetProperties(zarchive)
-    if(NOT zarchive_POPULATED)
-        FetchContent_Populate(zarchive)
-    endif()
+        URL_HASH SHA256=8811f42220127424c4520b4cff71dc41b05449e6609a0b84327fdf2842abd15f
+        SOURCE_SUBDIR dt-sources-only)
+    FetchContent_MakeAvailable(zarchive)
     add_library(dt_zarchive STATIC "${zarchive_SOURCE_DIR}/src/zarchivereader.cpp")
     target_include_directories(dt_zarchive PUBLIC "${zarchive_SOURCE_DIR}/include")
     target_link_libraries(dt_zarchive PUBLIC dt_zstd)
