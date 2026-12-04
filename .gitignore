@@ -51,6 +51,7 @@ src/notes/screenshots/
 
 # Build and tooling noise
 build/
+CMakeUserPresets.json
 __pycache__/
 *.pyc
 
