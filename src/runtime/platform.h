@@ -4,11 +4,19 @@
 #include <cstdint>
 #include <cstdio>
 #include <ctime>
+#include <filesystem>
 #include <functional>
 #include <string>
+#include <string_view>
 
 namespace platform
 {
+// A path from UTF-8 text (std::filesystem::u8path, deprecated in C++20).
+inline std::filesystem::path Utf8Path(std::string_view utf8)
+{
+    return std::filesystem::path(std::u8string(utf8.begin(), utf8.end()));
+}
+
 // Reserve the 4 GB guest address space as zero-filled read/write memory. Returns null on failure.
 uint8_t* ReserveGuestMemory(uint64_t size);
 

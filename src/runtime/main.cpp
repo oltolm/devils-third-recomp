@@ -197,7 +197,7 @@ int main(int argc, char** argv)
             UseRepositoryRoot();
         std::error_code ec;
         const std::string logDir = installed ? dataDir : std::string("build");
-        std::filesystem::create_directories(std::filesystem::u8path(logDir), ec);
+        std::filesystem::create_directories(platform::Utf8Path(logDir), ec);
         dtlog::Open((logDir + "/dt_port.log").c_str());
         cafe::SetImportLogging(false);
     }
@@ -403,19 +403,19 @@ int main(int argc, char** argv)
     // dt.elf (the decompressed RPX) if there is one, else the RPX in the update or base title's code folder (or in
     // gameDir's own, when it is a title folder itself).
     std::string rpxPath = gameDir + "/dt.elf";
-    if (std::error_code ec; !std::filesystem::exists(std::filesystem::u8path(rpxPath), ec))
+    if (std::error_code ec; !std::filesystem::exists(platform::Utf8Path(rpxPath), ec))
     {
         const auto rpxIn = [&](const std::filesystem::path& title) {
             const auto p = title / "code" / "DevilsThirdGame-WiiU-Shipping.rpx";
             return std::filesystem::exists(p, ec) ? p : std::filesystem::path();
         };
-        if (const auto own = rpxIn(std::filesystem::u8path(gameDir)).u8string(); !own.empty())
+        if (const auto own = rpxIn(platform::Utf8Path(gameDir)).u8string(); !own.empty())
             rpxPath.assign(own.begin(), own.end());
         else
             for (const char* prefix : { "0005000e", "00050000" })
-                for (const auto& e : std::filesystem::directory_iterator(std::filesystem::u8path(gameDir), ec))
+                for (const auto& e : std::filesystem::directory_iterator(platform::Utf8Path(gameDir), ec))
                     if (e.path().filename().string().rfind(prefix, 0) == 0 && !rpxIn(e.path()).empty() &&
-                        !std::filesystem::exists(std::filesystem::u8path(rpxPath), ec))
+                        !std::filesystem::exists(platform::Utf8Path(rpxPath), ec))
                     {
                         const auto p = rpxIn(e.path()).u8string();
                         rpxPath.assign(p.begin(), p.end());

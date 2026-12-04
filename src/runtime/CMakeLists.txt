@@ -10,6 +10,9 @@ project(dt_port C CXX)
 # Windows (x64 Native Tools Command Prompt for VS 2022, with the "C++ Clang tools" component):
 #   cmake -S src\runtime -B build\game -G Ninja -DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl
 #   cmake --build build\game -j 12
+# Windows with GCC (MSYS2 UCRT64, its bin folder first on PATH):
+#   cmake -S src\runtime -B build\mingw-game -G Ninja -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++
+#   cmake --build build\mingw-game -j 12
 
 # Windows: the C and C++ runtime linked in, so the release runs on PCs without the Visual C++ redistributable.
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
@@ -63,6 +66,10 @@ endif()
 if(CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
     set(DT_MSVC_DRIVER ON)
 endif()
+# MinGW (GCC, e.g. MSYS2's UCRT64): link everything statically, so dt_port.exe needs no DLLs from the toolchain.
+if(MINGW)
+    set(ZLIB_USE_STATIC_LIBS ON)
+endif()
 
 # ---- SDL3: an installed copy if CMake can find one, otherwise the pinned release built from source ----
 find_package(SDL3 CONFIG QUIET)
@@ -98,6 +105,12 @@ if(NOT SDL3_FOUND)
         URL https://github.com/libsdl-org/SDL/releases/download/release-3.4.16/SDL3-3.4.16.tar.gz
         URL_HASH SHA256=7322236cd12090c3eb40b9728be4d49c76f66ad17d04369584d4ecad5cf77c68)
     FetchContent_MakeAvailable(SDL3)
+endif()
+# An installed SDL's static library where there is one (MinGW), as the copy built from source is.
+if(MINGW AND TARGET SDL3::SDL3-static)
+    set(DT_SDL SDL3::SDL3-static)
+else()
+    set(DT_SDL SDL3::SDL3)
 endif()
 
 # ---- zlib: the system copy if present, otherwise the pinned upstream release (e.g. on Windows) ----
@@ -154,7 +167,7 @@ add_library(dt_imgui STATIC "${imgui_SOURCE_DIR}/imgui.cpp" "${imgui_SOURCE_DIR}
     "${imgui_SOURCE_DIR}/backends/imgui_impl_sdl3.cpp" "${imgui_SOURCE_DIR}/backends/imgui_impl_vulkan.cpp")
 target_include_directories(dt_imgui PUBLIC "${imgui_SOURCE_DIR}" "${imgui_SOURCE_DIR}/backends")
 target_compile_definitions(dt_imgui PUBLIC IMGUI_IMPL_VULKAN_USE_VOLK IMGUI_DISABLE_OBSOLETE_FUNCTIONS)
-target_link_libraries(dt_imgui PUBLIC dt_volk SDL3::SDL3)
+target_link_libraries(dt_imgui PUBLIC dt_volk ${DT_SDL})
 # The overlay's font, embedded: Roboto Medium from ImGui's misc/fonts (Apache License 2.0).
 set(DT_FONT_HEADER "${CMAKE_CURRENT_BINARY_DIR}/generated_include/overlay_font.h")
 if(NOT EXISTS "${DT_FONT_HEADER}")
@@ -271,14 +284,14 @@ endif()
 add_executable(dt_port ${DT_RUNTIME_SOURCES})
 target_include_directories(dt_port PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../common")
 if(DT_GAME_MODULE)
-    target_link_libraries(dt_port PRIVATE dt_shaderlib dt_volk dt_addrlib dt_imgui SDL3::SDL3 ${DT_ZLIB})
+    target_link_libraries(dt_port PRIVATE dt_shaderlib dt_volk dt_addrlib dt_imgui ${DT_SDL} ${DT_ZLIB})
     target_compile_definitions(dt_port PRIVATE DT_HOST_MODULE)
     add_dependencies(dt_port dt_module_abi)
     if(TARGET dt_game)
         add_dependencies(dt_port dt_game)
     endif()
 else()
-    target_link_libraries(dt_port PRIVATE dt_guest dt_shaderlib dt_volk dt_addrlib dt_imgui SDL3::SDL3 ${DT_ZLIB})
+    target_link_libraries(dt_port PRIVATE dt_guest dt_shaderlib dt_volk dt_addrlib dt_imgui ${DT_SDL} ${DT_ZLIB})
 endif()
 target_include_directories(dt_port PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated_include")
 if(DT_MSVC_DRIVER)
@@ -291,6 +304,13 @@ if(DT_MSVC_DRIVER)
 else()
     # Vulkan create-info structs are initialised as `Info i{ VK_STRUCTURE_TYPE_... }`.
     target_compile_options(dt_port PRIVATE -Wall -Wextra -Wno-missing-field-initializers)
+endif()
+if(WIN32)
+    target_link_libraries(dt_port PRIVATE winmm)  # timeBeginPeriod (GCC ignores #pragma comment(lib))
+endif()
+if(MINGW)
+    # As with clang-cl: the main thread gets the guest threads' 16 MB stack, and a map file names crash addresses.
+    target_link_options(dt_port PRIVATE -static -Wl,--stack,16777216 -Wl,-Map=dt_port.map)
 endif()
 
 # ---- the setup tool (DevilsThirdSetup): checks the player's copy of the game and builds dt_game.dll from it ----
@@ -328,7 +348,7 @@ if(DT_SETUP)
         "${imgui_SOURCE_DIR}/backends/imgui_impl_sdl3.cpp" "${imgui_SOURCE_DIR}/backends/imgui_impl_sdlrenderer3.cpp")
     target_include_directories(dt_setup_imgui PUBLIC "${imgui_SOURCE_DIR}" "${imgui_SOURCE_DIR}/backends")
     target_compile_definitions(dt_setup_imgui PUBLIC IMGUI_DISABLE_OBSOLETE_FUNCTIONS)
-    target_link_libraries(dt_setup_imgui PUBLIC SDL3::SDL3)
+    target_link_libraries(dt_setup_imgui PUBLIC ${DT_SDL})
 
     file(GLOB DT_SETUP_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../setup/*.cpp")
     add_executable(DevilsThirdSetup WIN32 ${DT_SETUP_SOURCES} "${CMAKE_CURRENT_SOURCE_DIR}/../common/rpx_decompress.cpp")
@@ -337,7 +357,7 @@ if(DT_SETUP)
     endif()
     target_include_directories(DevilsThirdSetup PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../common"
         "${CMAKE_CURRENT_BINARY_DIR}/generated_include")
-    target_link_libraries(DevilsThirdSetup PRIVATE dt_zarchive dt_setup_imgui SDL3::SDL3 ${DT_ZLIB})
+    target_link_libraries(DevilsThirdSetup PRIVATE dt_zarchive dt_setup_imgui ${DT_SDL} ${DT_ZLIB})
     add_dependencies(DevilsThirdSetup dt_module_abi)
     if(NOT DT_MSVC_DRIVER)
         target_compile_options(DevilsThirdSetup PRIVATE -Wall -Wno-deprecated-declarations)
@@ -345,6 +365,10 @@ if(DT_SETUP)
     if(WIN32)
         target_link_libraries(DevilsThirdSetup PRIVATE ole32 shell32 uuid)
         target_compile_definitions(DevilsThirdSetup PRIVATE _CRT_SECURE_NO_WARNINGS UNICODE _UNICODE)
+    endif()
+    if(MINGW)
+        # UNICODE: SDL_main.h defines wWinMain, which MinGW takes as the entry point only with -municode.
+        target_link_options(DevilsThirdSetup PRIVATE -static -municode)
     endif()
 
     # The release's tools/sdk folder: what the setup tool needs to build dt_game.dll on the player's machine.

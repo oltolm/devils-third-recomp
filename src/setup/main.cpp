@@ -25,7 +25,9 @@
 #include <zlib.h>
 
 #if defined(_WIN32)
-#define NOMINMAX
+#ifndef NOMINMAX
+#define NOMINMAX  // MinGW's libstdc++ defines it
+#endif
 #include <windows.h>
 #endif
 

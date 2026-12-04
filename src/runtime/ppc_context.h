@@ -552,12 +552,19 @@ inline void ppc_quantize(uint8_t* base, uint32_t ea, double v, uint32_t type, in
     }
 }
 
+// Paired-single quantized loads and stores: plain floats (the common case) inline, the quantizer out of line. The
+// out-of-line parts are defined before their callers, without a separate declaration: GCC warns when an `inline`
+// declaration and a `noinline` one meet.
 PPC_NOINLINE inline void ppc_psq_load_quantized(PPCContext& ctx, uint8_t* base, uint32_t fd, uint32_t ea, uint32_t w,
-    uint32_t type, uint32_t gqr);
-PPC_NOINLINE inline void ppc_psq_store_quantized(PPCContext& ctx, uint8_t* base, uint32_t fs, uint32_t ea, uint32_t w,
-    uint32_t type, uint32_t gqr);
+    uint32_t type, uint32_t gqr)
+{
+    const int scale = ppc_gqr_scale(gqr >> 24);
+    const double v0 = ppc_dequantize(base, ea, type, scale);
+    const double v1 = w ? 1.0 : ppc_dequantize(base, ea + ppc_quant_size(type), type, scale);
+    ctx.f[fd].ps0 = v0;
+    ctx.f[fd].ps1 = v1;
+}
 
-// Paired-single quantized loads and stores: plain floats (the common case) inline, the quantizer out of line.
 PPC_FORCEINLINE void ppc_psq_load(PPCContext& ctx, uint8_t* base, uint32_t fd, uint32_t ea, uint32_t w, uint32_t i)
 {
     const uint32_t gqr = ctx.gqr[i];
@@ -571,14 +578,13 @@ PPC_FORCEINLINE void ppc_psq_load(PPCContext& ctx, uint8_t* base, uint32_t fd, u
     ppc_psq_load_quantized(ctx, base, fd, ea, w, type, gqr);
 }
 
-PPC_NOINLINE inline void ppc_psq_load_quantized(PPCContext& ctx, uint8_t* base, uint32_t fd, uint32_t ea, uint32_t w,
+PPC_NOINLINE inline void ppc_psq_store_quantized(PPCContext& ctx, uint8_t* base, uint32_t fs, uint32_t ea, uint32_t w,
     uint32_t type, uint32_t gqr)
 {
-    const int scale = ppc_gqr_scale(gqr >> 24);
-    const double v0 = ppc_dequantize(base, ea, type, scale);
-    const double v1 = w ? 1.0 : ppc_dequantize(base, ea + ppc_quant_size(type), type, scale);
-    ctx.f[fd].ps0 = v0;
-    ctx.f[fd].ps1 = v1;
+    const int scale = ppc_gqr_scale(gqr >> 8);
+    ppc_quantize(base, ea, ctx.f[fs].ps0, type, scale);
+    if (!w)
+        ppc_quantize(base, ea + ppc_quant_size(type), ctx.f[fs].ps1, type, scale);
 }
 
 PPC_FORCEINLINE void ppc_psq_store(PPCContext& ctx, uint8_t* base, uint32_t fs, uint32_t ea, uint32_t w, uint32_t i)
@@ -593,13 +599,4 @@ PPC_FORCEINLINE void ppc_psq_store(PPCContext& ctx, uint8_t* base, uint32_t fs, 
         return;
     }
     ppc_psq_store_quantized(ctx, base, fs, ea, w, type, gqr);
-}
-
-PPC_NOINLINE inline void ppc_psq_store_quantized(PPCContext& ctx, uint8_t* base, uint32_t fs, uint32_t ea, uint32_t w,
-    uint32_t type, uint32_t gqr)
-{
-    const int scale = ppc_gqr_scale(gqr >> 8);
-    ppc_quantize(base, ea, ctx.f[fs].ps0, type, scale);
-    if (!w)
-        ppc_quantize(base, ea + ppc_quant_size(type), ctx.f[fs].ps1, type, scale);
 }

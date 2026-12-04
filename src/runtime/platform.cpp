@@ -9,13 +9,14 @@
 #include <cstring>
 
 #if defined(_WIN32)
-#define NOMINMAX
+#ifndef NOMINMAX
+#define NOMINMAX  // MinGW's libstdc++ defines it
+#endif
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <process.h>
 #include <timeapi.h>
 #include <tlhelp32.h>
-#pragma comment(lib, "winmm.lib")
 #else
 #include <csignal>
 #include <pthread.h>
