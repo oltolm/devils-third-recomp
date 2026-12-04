@@ -219,6 +219,18 @@ bool Device::Init(SDL_Window* w)
     qci.pQueuePriorities = &priority;
     VkPhysicalDeviceVulkan13Features f13{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES };
     f13.dynamicRendering = VK_TRUE;
+    // Optional: hostQueryReset (occlusion queries are reset from the CPU, so a result is never read from a query's
+    // previous use before the GPU has run a recorded reset).
+    VkPhysicalDeviceVulkan12Features f12{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES };
+    {
+        VkPhysicalDeviceFeatures2 f2{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2 };
+        f2.pNext = &f12;
+        vkGetPhysicalDeviceFeatures2(physical, &f2);
+        hostQueryReset = f12.hostQueryReset;
+        f12 = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES };
+        f12.hostQueryReset = hostQueryReset;
+    }
+    f13.pNext = &f12;
     VkPhysicalDeviceFeatures2 features{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2 };
     features.pNext = &f13;
     // Optional core features the renderer uses when present (it checks Features() before relying on them).

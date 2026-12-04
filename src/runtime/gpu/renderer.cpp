@@ -4913,13 +4913,21 @@ void BeginQuery(uint32_t addr, uint64_t issue)
     if (gQueryFrame != Dev().FrameIndex())
     {
         // A new frame on this slot: its queries from two frames ago are done (BeginFrame waited for them); read any the
-        // game has not asked for, then reset the slot's range (outside a pass).
+        // game has not asked for, then reset the slot's range. From the CPU where the device can: a reset recorded in
+        // the command buffer leaves each query "available" with its old count until the GPU runs it, so the polls after
+        // an early submit (ResolvePending without waiting) could take a count from two frames ago as this one's, and
+        // objects popped in and out.
         gQueryFrame = Dev().FrameIndex();
         ResolvePending(true, Dev().Slot());
-        EndPass();
-        rec::Record([pool = gQueryPool, first = Dev().Slot() * QueriesPerSlot](VkCommandBuffer cmd) {
-            vkCmdResetQueryPool(cmd, pool, first, QueriesPerSlot);
-        });
+        if (Dev().HostQueryReset())
+            vkResetQueryPool(Dev().Handle(), gQueryPool, Dev().Slot() * QueriesPerSlot, QueriesPerSlot);
+        else
+        {
+            EndPass();
+            rec::Record([pool = gQueryPool, first = Dev().Slot() * QueriesPerSlot](VkCommandBuffer cmd) {
+                vkCmdResetQueryPool(cmd, pool, first, QueriesPerSlot);
+            });
+        }
         gQueryNext = 0;
     }
     gOpenQuery = {};
