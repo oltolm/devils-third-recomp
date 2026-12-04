@@ -1,5 +1,7 @@
 #include "install.h"
 
+#include "dump.h"
+
 #include <SDL3/SDL_filesystem.h>
 #include <SDL3/SDL_stdinc.h>
 
@@ -66,7 +68,23 @@ bool FromUserRoot(const fs::path& userRoot, const std::string& label, SaveCandid
 }
 
 // Cemu's layout under an mlc01 folder.
-fs::path CemuUserRoot(const fs::path& mlc) { return mlc / "usr" / "save" / "00050000" / "10177600" / "user"; }
+fs::path CemuUserRoot(const fs::path& mlc, const Release& r)
+{
+    return mlc / "usr" / "save" / "00050000" / r.saveTitleLow / "user";
+}
+
+// The newest save of any release under an mlc01 folder (the releases' saves are the same format).
+bool FromMlc(const fs::path& mlc, const std::string& label, SaveCandidate& out)
+{
+    bool found = false;
+    for (const Release& r : Releases)
+    {
+        SaveCandidate c;
+        if (FromUserRoot(CemuUserRoot(mlc, r), label, c) && (!found || c.time > out.time))
+            out = std::move(c), found = true;
+    }
+    return found;
+}
 
 // Cemu's mlc_path from its settings.xml, if set.
 fs::path CemuMlcFromSettings(const fs::path& settings)
@@ -152,7 +170,7 @@ std::vector<SaveCandidate> FindCemuSaves()
     for (const fs::path& mlc : mlcs)
     {
         SaveCandidate c;
-        if (FromUserRoot(CemuUserRoot(mlc), "Cemu (" + Utf8(mlc) + ")", c))
+        if (FromMlc(mlc, "Cemu (" + Utf8(mlc) + ")", c))
         {
             bool dup = false;
             for (const SaveCandidate& o : out)
@@ -177,9 +195,9 @@ bool FindSaveIn(const fs::path& dir, SaveCandidate& out)
     }
     if (FromUserRoot(dir, Utf8(dir), out))  // a folder of account folders (Cemu's user/, dt-port's save/)
         return true;
-    if (FromUserRoot(CemuUserRoot(dir), Utf8(dir), out))  // an mlc01 folder
+    if (FromMlc(dir, Utf8(dir), out))  // an mlc01 folder
         return true;
-    return FromUserRoot(CemuUserRoot(dir / "mlc01"), Utf8(dir), out);  // a portable Cemu folder
+    return FromMlc(dir / "mlc01", Utf8(dir), out);  // a portable Cemu folder
 }
 
 bool ImportSave(const SaveCandidate& save, std::string& error)

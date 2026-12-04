@@ -177,4 +177,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" artifacts/*/* --repo "$GITHUB_REPOSITORY" --draft --title "dt-port $GITHUB_REF_NAME" \
-            --notes "Windows x64: unzip anywhere and run DevilsThirdSetup.exe. Linux x64 (beta): unpack anywhere and run ./DevilsThirdSetup. You need your own copy of Devil's Third (North America, version 16)."
+            --notes "Windows x64: unzip anywhere and run DevilsThirdSetup.exe. Linux x64 (beta): unpack anywhere and run ./DevilsThirdSetup. You need your own copy of Devil's Third (North America or Europe, version 16)."

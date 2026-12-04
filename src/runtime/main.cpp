@@ -47,7 +47,7 @@ void Usage()
 {
     fprintf(stderr,
         "usage: dt_port [options]\n"
-        "  --game-dir DIR       extracted game (default: DT_GAME_DIR, build/game-dir.txt, or game); expects the title folders (dt.elf optional)\n"
+        "  --game-dir DIR       extracted game (default: DT_GAME_DIR, build/game-dir.txt, or game); the title folders, or a v16 base title folder (dt.elf optional)\n"
         "  --save-dir DIR       keep saves (/vol/save) in DIR instead of <game-dir>/save\n"
         "  --log FILE           write the import call log to FILE instead of stderr\n"
         "  --no-import-log      do not log import calls\n"
@@ -400,18 +400,27 @@ int main(int argc, char** argv)
         dtlog::Important("[dt-port] game directory %s (from %s)\n", gameDir.c_str(),
                getenv("DT_GAME_DIR") && *getenv("DT_GAME_DIR") ? "DT_GAME_DIR" : gameDir == "game" ? "the default" : "build/game-dir.txt");
     }
-    // dt.elf (the decompressed RPX) if there is one, else the RPX in the update or base title's code folder.
+    // dt.elf (the decompressed RPX) if there is one, else the RPX in the update or base title's code folder (or in
+    // gameDir's own, when it is a title folder itself).
     std::string rpxPath = gameDir + "/dt.elf";
     if (std::error_code ec; !std::filesystem::exists(std::filesystem::u8path(rpxPath), ec))
-        for (const char* prefix : { "0005000e", "00050000" })
-            for (const auto& e : std::filesystem::directory_iterator(std::filesystem::u8path(gameDir), ec))
-                if (e.path().filename().string().rfind(prefix, 0) == 0 &&
-                    std::filesystem::exists(e.path() / "code" / "DevilsThirdGame-WiiU-Shipping.rpx", ec) &&
-                    !std::filesystem::exists(std::filesystem::u8path(rpxPath), ec))
-                {
-                    const auto p = (e.path() / "code" / "DevilsThirdGame-WiiU-Shipping.rpx").u8string();
-                    rpxPath.assign(p.begin(), p.end());
-                }
+    {
+        const auto rpxIn = [&](const std::filesystem::path& title) {
+            const auto p = title / "code" / "DevilsThirdGame-WiiU-Shipping.rpx";
+            return std::filesystem::exists(p, ec) ? p : std::filesystem::path();
+        };
+        if (const auto own = rpxIn(std::filesystem::u8path(gameDir)).u8string(); !own.empty())
+            rpxPath.assign(own.begin(), own.end());
+        else
+            for (const char* prefix : { "0005000e", "00050000" })
+                for (const auto& e : std::filesystem::directory_iterator(std::filesystem::u8path(gameDir), ec))
+                    if (e.path().filename().string().rfind(prefix, 0) == 0 && !rpxIn(e.path()).empty() &&
+                        !std::filesystem::exists(std::filesystem::u8path(rpxPath), ec))
+                    {
+                        const auto p = rpxIn(e.path()).u8string();
+                        rpxPath.assign(p.begin(), p.end());
+                    }
+    }
     if (!LoadRpx(rpxPath, info, error) || !vfs::Init(gameDir, error))
     {
         fprintf(stderr, "error: %s\n", error.c_str());

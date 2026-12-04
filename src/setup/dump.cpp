@@ -315,17 +315,29 @@ std::string FormatBytes(uint64_t bytes)
     return buf;
 }
 
+const Release* FindRelease(const std::string& baseTitleId)
+{
+    for (const Release& r : Releases)
+        if (baseTitleId == r.baseTitleId)
+            return &r;
+    return nullptr;
+}
+
 bool Inspect(const fs::path& path, Dump& dump, std::string& error)
 {
+    std::string chosen;  // the title folder the player chose, if they chose one
     dump = Dump{};
     dump.path = path;
     std::error_code ec;
     if (fs::is_directory(path, ec))
     {
-        // A title folder itself: look at its parent, where the update sits beside it.
+        // A title folder itself: look at its parent, where the update sits beside it, but prefer this title.
         fs::path root = path;
         if (fs::exists(path / "code" / "app.xml", ec) && path.has_parent_path())
+        {
             root = path.parent_path();
+            chosen = Utf8(path.filename());
+        }
         dump.source = std::make_unique<FolderSource>(root);
     }
     else if (fs::is_regular_file(path, ec))
@@ -347,32 +359,54 @@ bool Inspect(const fs::path& path, Dump& dump, std::string& error)
 
     std::vector<Title> titles;
     FindTitles(*dump.source, "", 4, titles);
-    bool other = false;
-    std::string otherIds;
-    for (Title& t : titles)
+    // The base title: the one chosen, else the newest of any supported release.
+    for (const Title& t : titles)
     {
-        if (t.titleId == BaseTitleId && (dump.base.dir.empty() || t.version > dump.base.version))
+        if (!FindRelease(t.titleId))
+            continue;
+        const bool better = dump.base.dir.empty() || (t.dir == chosen && dump.base.dir != chosen) ||
+                            (dump.base.dir != chosen && t.version > dump.base.version);
+        if (better)
             dump.base = t;
-        else if (t.titleId == UpdateTitleId && (dump.update.dir.empty() || t.version > dump.update.version))
-            dump.update = t;
-        else if (t.titleId.rfind("0005000E", 0) != 0 && t.titleId.rfind("0005000C", 0) != 0)
+    }
+    dump.release = FindRelease(dump.base.titleId);
+    bool other = false, otherUpdate = false;
+    std::string otherIds;
+    for (const Title& t : titles)
+    {
+        if (dump.release && t.titleId == dump.release->updateTitleId)
+        {
+            if (dump.update.dir.empty() || t.version > dump.update.version)
+                dump.update = t;
+        }
+        else if (FindRelease(t.titleId))
+            continue;
+        else if (t.titleId.rfind("0005000E", 0) == 0)
+            otherUpdate |= t.titleId.size() == 16 && t.titleId.compare(8, 5, "10177") == 0;
+        else if (t.titleId.rfind("0005000C", 0) != 0)
             other = true, otherIds += (otherIds.empty() ? "" : ", ") + t.titleId;
     }
+    std::string supported;
+    for (const Release& r : Releases)
+        supported += (supported.empty() ? "" : " or ") + std::string(r.baseTitleId) + " (" + r.name + ")";
     if (dump.base.dir.empty())
     {
         if (titles.empty())
             error = "No Wii U game was found here. Choose your Devil's Third .wua file, or the folder that holds its "
                     "extracted title folders (code, content and meta).";
         else if (other)
-            error = "This is not Devil's Third's North American release (found title " + otherIds +
-                    "; expected " + BaseTitleId + "). Only the North American (USA) release is supported.";
+            error = "This is not a supported release of Devil's Third (found title " + otherIds + "; expected " +
+                    supported + ").";
         else
-            error = "Only an update was found here: the base game (title " + std::string(BaseTitleId) +
+            error = "Only an update was found here: the base game (title " + supported +
                     ") is missing. Choose the folder or archive that holds both.";
         return false;
     }
-    if (dump.base.region != "00000002" && !dump.base.region.empty())
-        dump.warnings.push_back("The game's region code is " + dump.base.region + ", not North America's (00000002).");
+    if (!dump.base.region.empty() && dump.base.region != dump.release->region)
+        dump.warnings.push_back("The game's region code is " + dump.base.region + ", not " + dump.release->name +
+                                "'s (" + dump.release->region + ").");
+    if (otherUpdate && dump.update.dir.empty())
+        dump.warnings.push_back("An update for another release of Devil's Third was found here and is not used.");
 
     // The RPX: the update's, else the base title's (a v16 base title carries the updated one).
     dump.rpxTitleDir = !dump.update.dir.empty() ? dump.update.dir : dump.base.dir;
@@ -388,7 +422,7 @@ bool Inspect(const fs::path& path, Dump& dump, std::string& error)
         if (version < SupportedVersion)
             error = "This copy of Devil's Third is version " + std::to_string(version) + ". dt-port needs version " +
                     std::to_string(SupportedVersion) + ", the last update: install the update (title " +
-                    UpdateTitleId + ") and dump it together with the game.";
+                    dump.release->updateTitleId + ") and dump it together with the game.";
         else
             error = "The game's program does not match version " + std::to_string(SupportedVersion) +
                     " of Devil's Third (its checksum differs). The dump may be damaged or modified: dump it again.";
@@ -425,9 +459,12 @@ bool Extract(Dump& dump, const fs::path& dest, const Progress& progress, std::st
     {
         if (t->dir.empty())
             continue;
-        char name[64];
-        snprintf(name, sizeof(name), "%s_v%d", t->titleId == BaseTitleId ? "0005000010177600" : "0005000e10177600",
-            t->version);
+        // Lower case, as the runtime looks for them (00050000..., 0005000e...).
+        std::string id = t->titleId;
+        for (char& c : id)
+            if (c >= 'A' && c <= 'Z')
+                c = char(c - 'A' + 'a');
+        const std::string name = id + "_v" + std::to_string(t->version);
         const fs::path root = dest / name;
         for (const FileEntry& f : t->files)
         {

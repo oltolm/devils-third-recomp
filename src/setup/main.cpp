@@ -49,29 +49,35 @@ std::string Utf8(const fs::path& p)
     return std::string(s.begin(), s.end());
 }
 
-// The folder whose title folders the runtime can use where they are: the base title and the update directly inside
-// it, named as the runtime looks for them (00050000..., 0005000e...), and no other game beside them.
+// The folder the runtime can use where it is: one holding the base title and the update directly, named as the
+// runtime looks for them (00050000..., 0005000e...), and no other game beside them; or, when there is no update (a
+// version 16 base title carries the updated program), the base title folder itself, whatever its name.
 std::optional<fs::path> InPlaceRoot(Dump& dump)
 {
-    if (dump.archive)
+    if (dump.archive || dump.base.dir.empty())
         return std::nullopt;
     const fs::path root = dump.source->HostPath("");
     auto direct = [](const Title& t, const char* prefix) {
         return t.dir.empty() || (t.dir.find('/') == std::string::npos && t.dir.rfind(prefix, 0) == 0);
     };
-    if (!direct(dump.base, "00050000") || dump.base.dir.empty() || !direct(dump.update, "0005000e"))
-        return std::nullopt;
-    int bases = 0, updates = 0;
-    std::error_code ec;
-    for (const auto& e : fs::directory_iterator(root, ec))
+    if (direct(dump.base, "00050000") && direct(dump.update, "0005000e"))
     {
-        const std::string n = Utf8(e.path().filename());
-        bases += n.rfind("00050000", 0) == 0;
-        updates += n.rfind("0005000e", 0) == 0;
+        int bases = 0, updates = 0;
+        std::error_code ec;
+        for (const auto& e : fs::directory_iterator(root, ec))
+        {
+            const std::string n = Utf8(e.path().filename());
+            bases += n.rfind("00050000", 0) == 0;
+            updates += n.rfind("0005000e", 0) == 0;
+        }
+        // (an update beside the base must be the one Inspect chose: the runtime takes whichever 0005000e folder it finds,
+        // and another release's update is not used)
+        if (bases == 1 && updates == (dump.update.dir.empty() ? 0 : 1))
+            return root;
     }
-    if (bases != 1 || updates > 1)
-        return std::nullopt;
-    return root;
+    if (dump.update.dir.empty())
+        return dump.source->HostPath(dump.base.dir);
+    return std::nullopt;
 }
 
 uint64_t FreeSpace(fs::path p)
@@ -407,8 +413,8 @@ struct App
         const bool ready = !installed.empty() && fs::exists(dataDir / ModuleFile, ec);
         Heading("Set up Devil's Third");
         ImGui::TextWrapped("dt-port runs the Wii U version of Devil's Third natively on your PC. It needs your own copy "
-                           "of the game: the North American release with its last update (version 16), as a .wua file "
-                           "(Cemu's format) or as a folder of extracted titles.");
+                           "of the game: the North American or European release with its last update (version 16), as a "
+                           ".wua file (Cemu's format) or as a folder of extracted titles.");
         ImGui::Spacing();
         ImGui::TextColored(C.dim, "%s", "The setup checks your copy, then translates the game for your PC. This takes a "
                                         "few minutes and needs no internet connection.");
@@ -436,7 +442,8 @@ struct App
     {
         Dump& d = job->dump;
         Heading("Your copy of Devil's Third");
-        Check(true, "Devil's Third, North America (" + d.base.productCode + ", title " + d.base.titleId + ")");
+        Check(true, "Devil's Third, " + std::string(d.release->name) + " (" + d.base.productCode + ", title " +
+                        d.base.titleId + ")");
         Check(true, "Version " + std::to_string(d.update.dir.empty() ? d.base.version : d.update.version) +
                         (d.update.dir.empty() ? " (in the base title)" : " (update installed)"));
         Check(true, "Game program verified (SHA-256)");

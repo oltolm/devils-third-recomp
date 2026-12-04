@@ -53,6 +53,10 @@ game/0005000010177600_v16/   base title: code/, content/, meta/
 game/0005000e10177600_v16/   update (version 16): code/, meta/
 ```
 
+The European release (`0005000010177700`, update `0005000e10177700`) works the same way: its program and content are
+identical to the North American release's. A version 16 base title (one the update was merged into, as Cemu and most
+dumps keep it) needs no update folder, and `--game-dir` may also point at that title folder itself, under any name.
+
 The recompiler and the runtime both read the RPX as it ships (its sections are zlib-compressed), from the update's
 `code/` folder. A decompressed copy (`game/dt.elf`) also works, and the Python analysis tools expect one.
 

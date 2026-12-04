@@ -12,11 +12,23 @@
 
 namespace setup
 {
-// The supported release: Devil's Third, North America (USA), version 16 (the last update).
-constexpr const char* BaseTitleId = "0005000010177600";
-constexpr const char* UpdateTitleId = "0005000E10177600";
+// The supported releases, version 16 (the last update). North America and Europe ship the same program (the same
+// RPX, byte for byte) and the same content; only the title ID and the region code in meta.xml differ.
+struct Release
+{
+    const char* name;           // "North America"
+    const char* baseTitleId;    // upper case, as Title::titleId
+    const char* updateTitleId;
+    const char* region;         // meta.xml <region>
+    const char* saveTitleLow;   // the title ID's low half: Cemu's mlc01/usr/save/00050000/<this>
+};
+constexpr Release Releases[] = {
+    { "North America", "0005000010177600", "0005000E10177600", "00000002", "10177600" },
+    { "Europe", "0005000010177700", "0005000E10177700", "00000004", "10177700" },
+};
 constexpr int SupportedVersion = 16;
-// SHA-256 of code/DevilsThirdGame-WiiU-Shipping.rpx in version 16 (identical in the update and a v16 base title).
+// SHA-256 of code/DevilsThirdGame-WiiU-Shipping.rpx in version 16 (identical in the update and a v16 base title, and
+// in both releases).
 constexpr const char* RpxSha256 = "0659e26fb0bb8f1d444c401d1fd1dce4a3de568c38e56d54c97b1e3e410cbe75";
 constexpr const char* RpxName = "code/DevilsThirdGame-WiiU-Shipping.rpx";
 // The verified copy's base content folder (the update has no content files).
@@ -62,11 +74,15 @@ struct Dump
     std::filesystem::path path;  // what the player chose
     bool archive = false;
     std::unique_ptr<Source> source;
+    const Release* release = nullptr;  // which release base is
     Title base, update;  // update.dir empty if there is none
     std::string rpxTitleDir;  // the title whose RPX is used (the update's if present)
     std::vector<std::string> warnings;
     uint64_t TotalBytes() const { return base.bytes + update.bytes; }
 };
+
+// The release whose base title this is (upper case), or null.
+const Release* FindRelease(const std::string& baseTitleId);
 
 // Opens and checks a dump. False with a message for the player if it is not the supported game and version.
 bool Inspect(const std::filesystem::path& path, Dump& dump, std::string& error);

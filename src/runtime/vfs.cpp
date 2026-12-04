@@ -94,19 +94,23 @@ bool Init(const std::string& gameDir, std::string& error)
 {
     fs::path base, update;
     std::error_code ec;
-    for (const auto& e : fs::directory_iterator(gameDir, ec))
-    {
-        const std::string name = e.path().filename().string();
-        if (!e.is_directory() || name.size() < 16)
-            continue;
-        if (name.rfind("00050000", 0) == 0)
-            base = e.path();
-        else if (name.rfind("0005000e", 0) == 0)
-            update = e.path();
-    }
+    // gameDir is a title folder itself (a version 16 base title, under any name), or holds the title folders.
+    if (fs::exists(fs::u8path(gameDir) / "code" / "app.xml", ec))
+        base = fs::u8path(gameDir);
+    else
+        for (const auto& e : fs::directory_iterator(gameDir, ec))
+        {
+            const std::string name = e.path().filename().string();
+            if (!e.is_directory() || name.size() < 16)
+                continue;
+            if (name.rfind("00050000", 0) == 0)
+                base = e.path();
+            else if (name.rfind("0005000e", 0) == 0)
+                update = e.path();
+        }
     if (base.empty())
     {
-        error = "no base title folder (00050000*) in " + gameDir;
+        error = "no base title folder (00050000*, or code/app.xml) in " + gameDir;
         return false;
     }
     auto roots = [&](const char* sub) {

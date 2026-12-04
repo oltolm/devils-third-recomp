@@ -6,7 +6,8 @@
 
 namespace vfs
 {
-// gameDir holds the extracted titles: 00050000xxxxxxxx_vN (base) and optionally 0005000exxxxxxxx_vN (update).
+// gameDir holds the extracted titles: 00050000xxxxxxxx_vN (base) and optionally 0005000exxxxxxxx_vN (update). It may
+// also be a base title folder itself (code/, content/, meta/), as a version 16 base title needs no update.
 bool Init(const std::string& gameDir, std::string& error);
 // Where /vol/save lives (default <game-dir>/save). Call before Init.
 void SetSaveDir(const std::string& dir);

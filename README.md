@@ -23,7 +23,8 @@ dt-port runs on **Windows** and on **Linux (beta)**.
   GPU). On Linux: Mesa 22 or newer, or NVIDIA's own driver.
 - A CPU from 2013 or later (Intel Haswell, AMD Ryzen or newer).
 - About 2 GB of free disk space, plus 14 GB if the game has to be extracted from a `.wua` file.
-- **Your own copy of Devil's Third: the North American release with its last update (version 16).** Either:
+- **Your own copy of Devil's Third: the North American or European release with its last update (version 16).**
+  Both releases run the same program and are handled alike. Either:
   - a `.wua` file. Cemu can make one from an installed game: *Tools > Title Manager*, right-click the game,
     *Convert to compressed Wii U archive (.wua)*;
   - or a folder with the extracted title folders (`code`, `content`, `meta`), dumped from your own Wii U (for example
@@ -69,7 +70,8 @@ in `%LOCALAPPDATA%\dt-port`; on Linux, all of it in `~/.local/share/dt-port` (or
 
 ## Known issues
 
-- Only the **North American** release, **version 16**, is supported. Other regions and versions are not.
+- Only the **North American** and **European** releases, **version 16**, are supported. The Japanese release and other
+  versions are not.
 - **No online multiplayer.** The game's servers are gone, and online modes behave as if there is no connection.
 - The Wii U GamePad's **second screen** is not shown.
 - The first time a new effect or area appears, the game may stutter briefly while its shaders are prepared. This is

@@ -14,8 +14,10 @@ set "GAME_DIR=%~1"
 if "%GAME_DIR%"=="" set "GAME_DIR=%DT_GAME_DIR%"
 if "%GAME_DIR%"=="" if exist build\game-dir.txt set /p GAME_DIR=<build\game-dir.txt
 if "%GAME_DIR%"=="" set "GAME_DIR=game"
-rem The program to recompile: dt.elf if there is one, else the update's (or base title's) RPX as it ships.
+rem The program to recompile: dt.elf if there is one, else the update's (or base title's) RPX as it ships. The game
+rem directory may also be a version 16 base title folder itself (code\, content\, meta\).
 set "RPX=%GAME_DIR%\dt.elf"
+if not exist "%RPX%" if exist "%GAME_DIR%\code\DevilsThirdGame-WiiU-Shipping.rpx" set "RPX=%GAME_DIR%\code\DevilsThirdGame-WiiU-Shipping.rpx"
 if not exist "%RPX%" for /d %%d in ("%GAME_DIR%\00050000*" "%GAME_DIR%\0005000e*") do if exist "%%d\code\DevilsThirdGame-WiiU-Shipping.rpx" set "RPX=%%d\code\DevilsThirdGame-WiiU-Shipping.rpx"
 if not exist "%RPX%" (
     echo error: no game in %GAME_DIR%; pass the game directory or put it in build\game-dir.txt
