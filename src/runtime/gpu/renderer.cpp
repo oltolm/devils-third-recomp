@@ -3298,7 +3298,7 @@ void DoDraw(uint32_t mode, uint32_t count, uint32_t indexType, uint32_t indices,
         if (!(vsm.bufferMask & (1u << n)))
             continue;
         const AttribBuffer& ab = st.attribs[n];
-        const uint32_t bytes = std::max(4u, (ab.addr ? ab.size : 0) + 3 & ~3u);
+        const uint32_t bytes = std::max(4u, ((ab.addr ? ab.size : 0) + 3) & ~3u);
         auto up = Dev().Allocate(bytes, Dev().Properties().limits.minStorageBufferOffsetAlignment);
         memset(up.ptr, 0, bytes);
         if (ab.addr)
