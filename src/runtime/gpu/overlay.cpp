@@ -142,7 +142,7 @@ void Init(Device& d)
     gFormat = d.SwapFormat();
     gMinImages = d.SwapMinImageCount();
     ImGui_ImplVulkan_InitInfo ii{};
-    ii.ApiVersion = VK_API_VERSION_1_3;
+    ii.ApiVersion = std::min<uint32_t>(d.Properties().apiVersion, VK_API_VERSION_1_3);  // 1.2: the KHR dynamic rendering functions
     ii.Instance = d.Instance();
     ii.PhysicalDevice = d.Physical();
     ii.Device = d.Handle();
