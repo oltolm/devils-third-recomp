@@ -83,6 +83,18 @@ bool HasInstanceExtension(const char* name)
     return false;
 }
 
+bool HasDeviceExtension(VkPhysicalDevice pd, const char* name)
+{
+    uint32_t n = 0;
+    vkEnumerateDeviceExtensionProperties(pd, nullptr, &n, nullptr);
+    std::vector<VkExtensionProperties> exts(n);
+    vkEnumerateDeviceExtensionProperties(pd, nullptr, &n, exts.data());
+    for (auto& e : exts)
+        if (!strcmp(e.extensionName, name))
+            return true;
+    return false;
+}
+
 bool HasLayer(const char* name)
 {
     uint32_t n = 0;
@@ -169,7 +181,9 @@ bool Device::Init(SDL_Window* w)
         return false;
     }
 
-    // ---- physical device: Vulkan 1.3 with graphics + present; prefer discrete, then integrated GPUs ----
+    // ---- physical device: Vulkan 1.3 (or 1.2 with VK_KHR_dynamic_rendering: RenderDoc reports 1.2 on drivers without
+    // buffer device address capture/replay, such as AMD's for Polaris) with graphics + present; prefer discrete, then
+    // integrated GPUs ----
     uint32_t n = 0;
     vkEnumeratePhysicalDevices(instance, &n, nullptr);
     std::vector<VkPhysicalDevice> devices(n);
@@ -180,13 +194,17 @@ bool Device::Init(SDL_Window* w)
     std::string wanted = settings::Get("graphics.gpu", "");
     for (char& c : wanted)
         c = char(tolower(uint8_t(c)));
+    std::string rejected;  // for the log when none qualifies
     for (VkPhysicalDevice pd : devices)
     {
         VkPhysicalDeviceProperties p;
         vkGetPhysicalDeviceProperties(pd, &p);
         dtlog::Important("[dt-port] Vulkan device: %s (API %u.%u.%u)\n", p.deviceName, VK_API_VERSION_MAJOR(p.apiVersion),
             VK_API_VERSION_MINOR(p.apiVersion), VK_API_VERSION_PATCH(p.apiVersion));
-        if (p.apiVersion < VK_API_VERSION_1_3)
+        rejected += std::string(" ") + p.deviceName + " (API " + std::to_string(VK_API_VERSION_MAJOR(p.apiVersion)) + "." +
+                    std::to_string(VK_API_VERSION_MINOR(p.apiVersion)) + ");";
+        if (p.apiVersion < VK_API_VERSION_1_2 ||
+            (p.apiVersion < VK_API_VERSION_1_3 && !HasDeviceExtension(pd, VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME)))
             continue;
         std::string name = p.deviceName;
         for (char& c : name)
@@ -217,7 +235,9 @@ bool Device::Init(SDL_Window* w)
     }
     if (!physical)
     {
-        dtlog::Important("[dt-port] no Vulkan 1.3 device can present to the window; rendering disabled\n");
+        dtlog::Important("[dt-port] no Vulkan 1.3 device (or 1.2 with dynamic rendering) can present to the window; "
+                         "rendering disabled (devices:%s)\n",
+            rejected.empty() ? " none" : rejected.c_str());
         return false;
     }
     vkGetPhysicalDeviceMemoryProperties(physical, &memoryProperties);
@@ -228,8 +248,11 @@ bool Device::Init(SDL_Window* w)
     qci.queueFamilyIndex = queueFamily;
     qci.queueCount = 1;
     qci.pQueuePriorities = &priority;
+    const bool core13 = properties.apiVersion >= VK_API_VERSION_1_3;
     VkPhysicalDeviceVulkan13Features f13{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES };
     f13.dynamicRendering = VK_TRUE;
+    VkPhysicalDeviceDynamicRenderingFeaturesKHR dynamicRendering{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_FEATURES_KHR };
+    dynamicRendering.dynamicRendering = VK_TRUE;
     // Optional: hostQueryReset (occlusion queries are reset from the CPU, so a result is never read from a query's
     // previous use before the GPU has run a recorded reset).
     VkPhysicalDeviceVulkan12Features f12{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES };
@@ -241,9 +264,9 @@ bool Device::Init(SDL_Window* w)
         f12 = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES };
         f12.hostQueryReset = hostQueryReset;
     }
-    f13.pNext = &f12;
+    f13.pNext = &f12, dynamicRendering.pNext = &f12;
     VkPhysicalDeviceFeatures2 features{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2 };
-    features.pNext = &f13;
+    features.pNext = core13 ? static_cast<void*>(&f13) : static_cast<void*>(&dynamicRendering);
     // Optional core features the renderer uses when present (it checks Features() before relying on them).
     VkPhysicalDeviceFeatures supported{};
     vkGetPhysicalDeviceFeatures(physical, &supported);
@@ -258,6 +281,8 @@ bool Device::Init(SDL_Window* w)
     enabledFeatures.occlusionQueryPrecise = supported.occlusionQueryPrecise;
     features.features = enabledFeatures;
     std::vector<const char*> devExts{ VK_KHR_SWAPCHAIN_EXTENSION_NAME };
+    if (!core13)
+        devExts.push_back(VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME);
     {
         // Optional: VK_EXT_memory_budget, to report how much of the GPU's memory budget the renderer uses.
         uint32_t n = 0;
@@ -287,7 +312,7 @@ bool Device::Init(SDL_Window* w)
     VkPhysicalDeviceVertexAttributeDivisorFeaturesKHR divisorFeatures{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VERTEX_ATTRIBUTE_DIVISOR_FEATURES_KHR };
     divisorFeatures.vertexAttributeInstanceRateDivisor = VK_TRUE;
     if (hasAttributeDivisor)
-        divisorFeatures.pNext = f13.pNext, f13.pNext = &divisorFeatures;
+        divisorFeatures.pNext = features.pNext, features.pNext = &divisorFeatures;
     VkDeviceCreateInfo dci{ VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO };
     dci.pNext = &features;
     dci.queueCreateInfoCount = 1;
@@ -296,6 +321,8 @@ bool Device::Init(SDL_Window* w)
     dci.ppEnabledExtensionNames = devExts.data();
     VK_CHECK(vkCreateDevice(physical, &dci, nullptr, &device));
     volkLoadDevice(device);
+    if (!core13)
+        vkCmdBeginRendering = vkCmdBeginRenderingKHR, vkCmdEndRendering = vkCmdEndRenderingKHR;
     vkGetDeviceQueue(device, queueFamily, 0, &queue);
 
     // ---- per-frame resources ----
