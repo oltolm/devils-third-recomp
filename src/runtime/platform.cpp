@@ -19,10 +19,15 @@
 #include <tlhelp32.h>
 #else
 #include <csignal>
+#include <dlfcn.h>
+#include <link.h>
 #include <pthread.h>
 #include <sys/mman.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
+#include <ucontext.h>
+#include <unistd.h>
+#include <unwind.h>
 #endif
 
 namespace platform
@@ -173,6 +178,8 @@ void PrepareThreadForCrashes()
     ULONG guarantee = 64 * 1024;
     SetThreadStackGuarantee(&guarantee);
 }
+
+bool CrashStack(char*, size_t) { return false; }
 
 void GmTime(time_t t, struct tm* out) { gmtime_s(out, &t); }
 void LocalTime(time_t t, struct tm* out) { localtime_s(out, &t); }
@@ -405,14 +412,82 @@ void StartThread(std::function<void()> fn, size_t stackSize)
     pthread_attr_destroy(&attr);
 }
 
+namespace
+{
+thread_local ucontext_t* tCrash = nullptr;  // the registers at the crash (in the signal frame), in the handler
+
+uint64_t CrashPc() { return uint64_t(tCrash->uc_mcontext.gregs[REG_RIP]); }
+
+// "module+0xOFFSET" (the address in the module's file), or the bare address outside any module. False for the latter.
+bool DescribeCode(uint64_t addr, char* out, size_t size)
+{
+    Dl_info info{};
+    link_map* map = nullptr;
+    if (!dladdr1(reinterpret_cast<void*>(addr), &info, reinterpret_cast<void**>(&map), RTLD_DL_LINKMAP) || !map)
+    {
+        snprintf(out, size, "0x%llX", (unsigned long long)addr);
+        return false;
+    }
+    const char* slash = strrchr(info.dli_fname, '/');
+    snprintf(out, size, "%s+0x%llX", slash ? slash + 1 : info.dli_fname, (unsigned long long)(addr - map->l_addr));
+    return true;
+}
+} // namespace
+
+bool CrashStack(char* out, size_t size)
+{
+    if (!tCrash)
+        return false;
+    size_t used = 0;
+    auto add = [&](uint64_t addr) {
+        char text[128];
+        const bool known = DescribeCode(addr, text, sizeof(text));
+        const int n = snprintf(out + used, size - used, " %s", text);
+        used = std::min(size - 1, used + size_t(std::max(n, 0)));
+        return known;
+    };
+    if (!add(CrashPc()))
+    {
+        // A call through a null or bad pointer: there is no unwind data here, so go on from the return address the call
+        // pushed, as if the crash were in the caller. (The unwinder reads these registers from the signal frame.)
+        auto& regs = tCrash->uc_mcontext.gregs;
+        const uint64_t caller = *reinterpret_cast<const uint64_t*>(regs[REG_RSP]);
+        if (!add(caller))
+            return true;
+        regs[REG_RIP] = greg_t(caller), regs[REG_RSP] += 8;
+    }
+    // Unwinds from here through the signal frame; the handler's own frames come first.
+    struct Frames
+    {
+        uint64_t addr[64];
+        int count = 0;
+    } frames;
+    _Unwind_Backtrace(
+        [](_Unwind_Context* context, void* arg) -> _Unwind_Reason_Code {
+            auto& f = *static_cast<Frames*>(arg);
+            f.addr[f.count++] = _Unwind_GetIP(context);
+            return f.count < int(std::size(f.addr)) ? _URC_NO_REASON : _URC_END_OF_STACK;
+        },
+        &frames);
+    const uint64_t* end = frames.addr + frames.count;
+    const uint64_t* crash = std::find(static_cast<const uint64_t*>(frames.addr), end, CrashPc());
+    for (const uint64_t* a = crash == end ? frames.addr : crash + 1; a != end; a++)
+        add(*a);
+    return true;
+}
+
 void InstallCrashHandler(CrashReporter report)
 {
     gReporter = report;
     struct sigaction sa{};
     sa.sa_flags = SA_SIGINFO | SA_ONSTACK;
-    sa.sa_sigaction = [](int sig, siginfo_t* info, void*) {
+    sa.sa_sigaction = [](int sig, siginfo_t* info, void* context) {
+        tCrash = static_cast<ucontext_t*>(context);
+        char where[128], what[256];
+        DescribeCode(CrashPc(), where, sizeof(where));
+        snprintf(what, sizeof(what), "%s at %s", strsignal(sig), where);
         if (gReporter)
-            gReporter(strsignal(sig), reinterpret_cast<uintptr_t>(info->si_addr));
+            gReporter(what, reinterpret_cast<uintptr_t>(info->si_addr));
         _exit(7);
     };
     for (int sig : { SIGSEGV, SIGBUS, SIGILL, SIGFPE })

@@ -28,6 +28,9 @@ void StartThread(std::function<void()> fn, size_t stackSize = GuestThreadStackSi
 using CrashReporter = void (*)(const char* what, uintptr_t faultAddress);
 void InstallCrashHandler(CrashReporter report);
 void PrepareThreadForCrashes();
+// From report: the crashed thread's native stack, innermost first, as " module+0xOFFSET ..." (offsets as addr2line takes
+// them). False if there is none (Windows: `description` says where it happened). Allocates nothing.
+bool CrashStack(char* out, size_t size);
 
 // Call quit(reason) on a normal thread when the user interrupts the process: Ctrl+C or SIGTERM (Linux), or a
 // console control event (Windows: Ctrl+C, Ctrl+Break, console closed, logoff, shutdown). quit is expected to exit.

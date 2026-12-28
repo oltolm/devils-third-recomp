@@ -294,6 +294,14 @@ else()
     target_link_libraries(dt_port PRIVATE dt_guest dt_shaderlib dt_volk dt_addrlib dt_imgui ${DT_SDL} ${DT_ZLIB})
 endif()
 target_include_directories(dt_port PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated_include")
+# The commit being built, for the log (cmake/build_version.cmake); looked up at every build.
+find_package(Git QUIET)
+add_custom_target(dt_build_version
+    COMMAND "${CMAKE_COMMAND}" "-DGIT=${GIT_EXECUTABLE}" "-DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}"
+        "-DOUT=${CMAKE_CURRENT_BINARY_DIR}/generated_include/build_version.h"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/build_version.cmake"
+    BYPRODUCTS "${CMAKE_CURRENT_BINARY_DIR}/generated_include/build_version.h" VERBATIM)
+add_dependencies(dt_port dt_build_version)
 if(DT_MSVC_DRIVER)
     target_compile_options(dt_port PRIVATE /W3)
     target_compile_definitions(dt_port PRIVATE _CRT_SECURE_NO_WARNINGS)
@@ -311,6 +319,8 @@ if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
 endif()
 if(WIN32)
     target_link_libraries(dt_port PRIVATE winmm)  # timeBeginPeriod (GCC ignores #pragma comment(lib))
+else()
+    target_link_libraries(dt_port PRIVATE ${CMAKE_DL_LIBS})  # dladdr1 (crash reports)
 endif()
 if(MINGW)
     # As with clang-cl: the main thread gets the guest threads' 16 MB stack, and a map file names crash addresses.

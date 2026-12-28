@@ -364,6 +364,9 @@ void Stop(int code, const char* fmt, ...)
     va_end(args);
 
     dtlog::Important("\n=== dt-port stopped: %s ===\n", reason);
+    char native[4096];
+    if (platform::CrashStack(native, sizeof(native)))
+        dtlog::Important("native stack, innermost first:%s\n", native);
     if (tState)
     {
         dtlog::Important("stopping thread:\n");

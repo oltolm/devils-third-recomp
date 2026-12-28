@@ -192,6 +192,9 @@ The setup tool has a command line for testing:
 Hang and crash reports print each thread's native stack, and the recompiled functions on it are the game's own call
 chain. `src/tools/symbolize.py LOG --map build/game/dt_port.map` names them.
 
+On Linux a crash report has the crashed thread's stack instead, as `dt_port+0x...`: `llvm-addr2line -Cfe dt_port 0x...`
+names it, with the `dt_port` of the build the log's `build` line gives.
+
 Measure 3D performance only on real GPUs. WSL's Vulkan is a software renderer.
 
 ## Conventions

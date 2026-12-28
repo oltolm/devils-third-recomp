@@ -12,6 +12,7 @@
 #include "host/input.h"
 #include "host/window.h"
 #include "assets/game_fonts.h"
+#include "build_version.h"
 #include "game_module.h"
 #include "game_patches.h"
 #include "hooks.h"
@@ -317,6 +318,7 @@ int main(int argc, char** argv)
     if (!settings::Loaded())
         settings::Load();
     StartSessionLogs(frameCsvGiven, argc, argv);
+    dtlog::Important("[dt-port] build %s\n", DT_BUILD_VERSION);
     // Players' runs (an installed release, or double-clicked): a crash, a fatal graphics error or a hang says so in a
     // box with where the logs are, instead of the window just closing. Scripted runs exit as before.
     if (doubleClicked || installed)
